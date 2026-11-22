@@ -79,7 +79,6 @@
   // 会命中第一个窗口的容器——每实例生成唯一 id（模板 :id 绑定），确保只命中自己的容器
   host_id = 'excel-host-' + Math.random().toString(36).slice(2, 8)
 
-  const toTree = (p) => String(p || '').replace(/^\/fs(?=\/)/, '')
   const nameOf = (p) => String(p || '').split('/').filter(Boolean).pop() || 'workbook.xlsx'
   fileName = () => nameOf(file_path)
 
@@ -164,7 +163,7 @@
         status_text = '新建（未保存）：' + nameOf(p)
         return { ok: true, path: p, created: true }
       }
-      const r = await $mod.$fs.readFile(toTree(p))
+      const r = await $mod.$fs.readFile(p)
       if (r && r.ok === false) throw new Error(r.message || '读取失败')
       const content = r && r.content
       const isBlob = content instanceof Blob
@@ -174,8 +173,8 @@
         const ab = await blob.slice(0, 8).arrayBuffer()
         head = Array.from(new Uint8Array(ab)).map((b) => b.toString(16).padStart(2, '0')).join(' ')
       } catch (e) { head = 'read-err' }
-      last_diag = JSON.stringify({ path: p, tree: toTree(p), ctype: typeof content, ctor: content && content.constructor && content.constructor.name, isBlob, blobSize: blob.size, mime: r && r.mime, size: r && r.size, dir: !!(r && r.dir), head })
-      const name = nameOf(p)
+      last_diag = JSON.stringify({ path: p, tree: r && r.path, ctype: typeof content, ctor: content && content.constructor && content.constructor.name, isBlob, blobSize: blob.size, mime: r && r.mime, size: r && r.size, dir: !!(r && r.dir), head })
+      const name = nameOf(r.path || p)
       if (!/\.xls$/i.test(name) && (blob.size < 4 || head.slice(0, 5) !== '50 4b')) {
         throw new Error('不是有效的 xlsx（zip 头缺失）｜' + last_diag)
       }
@@ -183,7 +182,7 @@
       await modRef.loadWorkbookFromBlob(univerRef, f)
       file_path = p
       is_new = false
-      pushRecent(p, name)
+      pushRecent(r.path || p, name)
       status_text = '已打开 ' + name + '（' + blob.size + ' B）'
       return { ok: true, path: p, size: blob.size }
     } catch (e) {
@@ -200,11 +199,11 @@
     if (!file_path) throw new Error('未打开文件（可先 open <fs 路径>）')
     if (!apiRef) throw new Error('编辑器未就绪')
     const blob = await modRef.exportWorkbookToBlob(apiRef, nameOf(file_path))
-    await $mod.$fs.writeFile(toTree(file_path), blob)
+    const written = await $mod.$fs.writeFile(file_path, blob)
     const created = is_new
     is_new = false
-    pushRecent(file_path, nameOf(file_path))
-    status_text = '已保存 ' + nameOf(file_path) + '（' + blob.size + ' B）'
+    pushRecent(written.path || file_path, nameOf(written.path || file_path))
+    status_text = '已保存 ' + nameOf(written.path || file_path) + '（' + blob.size + ' B）'
     return { ok: true, path: file_path, size: blob.size, created }
   }
 

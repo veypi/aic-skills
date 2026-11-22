@@ -191,7 +191,6 @@
   let _save_seq = 0     // 保存次数（诊断）
   let _home_timer = 0   // 「首页」二次确认复位计时器
 
-  const toTree = (p) => String(p || '').replace(/^\/fs(?=\/)/, '')
   const nameOf = (p) => String(p || '').split('/').filter(Boolean).pop() || 'document.docx'
   fileName = () => nameOf(file_path)
   const requireDoc = () => {
@@ -357,11 +356,11 @@
         status_text = '新建（未保存）：' + nameOf(p)
         return { ok: true, path: p, created: true }
       }
-      const r = await $mod.$fs.readFile(toTree(p))
+      const r = await $mod.$fs.readFile(p)
       if (r && r.ok === false) throw new Error(r.message || '读取失败')
       const content = r && r.content
       const blob = (content instanceof Blob) ? content : new Blob([content], { type: (r && r.mime) || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
-      const name = nameOf(p)
+      const name = nameOf(r.path || p)
       const ab = await blob.arrayBuffer()
       const head = Array.from(new Uint8Array(ab.slice(0, 4))).map((b) => b.toString(16).padStart(2, '0')).join(' ')
       if (head !== '50 4b 03 04' && blob.size > 4 && head.slice(0, 5) !== '50 4b') {
@@ -374,7 +373,7 @@
       _disk_hash = await sha256Hex(ab)
       _saved_seq = reviewRef.doc._seq
       _load_seq += 1
-      pushRecent(p, name)
+      pushRecent(r.path || p, name)
       refreshSel()
       await refreshRevisions()
       status_text = '已打开 ' + name + '（' + blob.size + ' B · ' + info.bookmarks.paragraphCount + ' 段落）'
@@ -402,7 +401,7 @@
     if (!is_new && !opts.force) {
       let conflict = false
       try {
-        const r2 = await $mod.$fs.readFile(toTree(file_path))
+        const r2 = await $mod.$fs.readFile(file_path)
         if (r2 && r2.ok !== false) {
           const c2 = r2 && r2.content
           const b2 = (c2 instanceof Blob) ? c2 : new Blob([c2])
@@ -416,14 +415,14 @@
     }
     const bytes = await reviewRef.exportBytes()
     const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
-    await $mod.$fs.writeFile(toTree(file_path), blob)
+    const written = await $mod.$fs.writeFile(file_path, blob)
     _disk_hash = await sha256Hex(bytes)
     _saved_seq = reviewRef.doc._seq
     _save_seq += 1
     const created = is_new
     is_new = false
-    pushRecent(file_path, nameOf(file_path))
-    status_text = '已保存 ' + nameOf(file_path) + '（' + blob.size + ' B）'
+    pushRecent(written.path || file_path, nameOf(written.path || file_path))
+    status_text = '已保存 ' + nameOf(written.path || file_path) + '（' + blob.size + ' B）'
     return { ok: true, path: file_path, size: blob.size, created }
   }
 
@@ -461,7 +460,7 @@
       const f = await $mod.$fs.pickFiles({ accept: ['.png', '.jpg', '.jpeg', '.gif', '.bmp'] })
       if (!f) return
       status_text = '读取图片…'
-      const r = await $mod.$fs.readFile(toTree(f.path))
+      const r = await $mod.$fs.readFile(f.path)
       const content = r && r.content
       const blob = (content instanceof Blob) ? content : new Blob([content])
       const bytes = new Uint8Array(await blob.arrayBuffer())
@@ -694,7 +693,7 @@
         help: 'win(id).insert_image({src, anchor?, pos?, from?, width?, height?, alt?, plain?, author?})',
         handler: async (data) => {
           if (!data?.src) throw new Error('insert_image: src required')
-          const r0 = await $mod.$fs.readFile(toTree(data.src))
+          const r0 = await $mod.$fs.readFile(data.src)
           if (r0 && r0.ok === false) throw new Error(r0.message || '读取图片失败')
           const content = r0 && r0.content
           const blob = (content instanceof Blob) ? content : new Blob([content])
