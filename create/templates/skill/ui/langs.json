@@ -1,0 +1,28 @@
+{
+  "zh-CN": {
+    "example.add": "添加",
+    "example.add_desc": "新增一条",
+    "example.add_help": "win(id).add({title})；返回 {ok, title}",
+    "example.empty": "还没有内容",
+    "example.error": "操作失败：{{message}}",
+    "example.list_desc": "列出全部条目",
+    "example.list_help": "win(id).list()；返回 {ok, rows}，rows 为条目数组",
+    "example.page_desc": "example 页面（模板）",
+    "example.placeholder": "要做什么？",
+    "example.remove": "删除",
+    "example.title": "example"
+  },
+  "en-US": {
+    "example.add": "Add",
+    "example.add_desc": "Add an item",
+    "example.add_help": "win(id).add({title}); returns {ok, title}",
+    "example.empty": "No items yet",
+    "example.error": "Operation failed: {{message}}",
+    "example.list_desc": "List all items",
+    "example.list_help": "win(id).list(); returns {ok, rows}, where rows is an array",
+    "example.page_desc": "example page template",
+    "example.placeholder": "What needs to be done?",
+    "example.remove": "Delete",
+    "example.title": "example"
+  }
+}

@@ -18,11 +18,12 @@ cd ..
 ## 安装与调用（设备上下文）
 
 ```sh
-# 下载、解包并注册，运行期生效，无需重启 pod/aic
-commands install mytool
+# 下载、解包并注册，运行期生效，无需重启 pod/aic。
+# 使用包注册表行的真实 skill_id；mytool 只是安装后的命令别名。
+commands install <skill_id>
 
 # 云端包只保存源码：在设备安装目录编译出 bin/mytool
-cd ~/.aic/packages/mytool/src
+cd ~/.aic/packages/<skill_id>/src
 cp go.mod.example go.mod && go mod tidy
 mkdir -p ../bin && go build -o ../bin/mytool .
 

@@ -21,7 +21,7 @@
 
 1. **打开**：`$fs.pickFiles({ accept: ['.your_ext'] })`；
 2. **新建**：`$fs.pickSavePath(...)` 选择目标，再写入初始文档；
-3. **最近打开**：标题、完整 `/fs` 路径和打开时间；点击后重新打开文件。
+3. **最近打开**：标题、完整路径和打开时间；点击后重新打开文件。内部保存 `$fs` 树路径，需要展示或交给页面指令时再使用 `/fs` 引用。
 
 最近记录只是历史索引，不是文件清单：
 
@@ -40,14 +40,21 @@
 /fs/{host_id}/Users/name/Documents/a.note
 ```
 
-`$fs` 方法接收完整树路径：去掉开头的 `/fs`，得到 `/cloud/...`、`/page/...` 或 `/{host_id}/...`。只在协议边界转换一次；应用内部始终保存完整树路径，不拆成设备、目录、项目名等多套状态。
+应用内部保存 `$fs` 树路径：`/cloud/...`、`/page/...` 或 `/{host_id}/...`。`$fs.pickFiles`、
+`$fs.pickSavePath` 和文件结果里的 `path` 通常已经是这种形态。
+
+**`$fs` 也能直接接收 `/fs` URL，并负责逐段 percent-decode。** opener 给出 `/fs` URL 时可直接读取，
+再用返回的 `file.path` 作为内部当前路径；不要只用正则删 `/fs`，否则 `%20` 等编码会被误当成真实文件名字符：
 
 ```js
-const toTree = path => String(path || '').replace(/^\/fs(?=\/)/, '')
-const toRef = path => String(path || '').startsWith('/fs/') ? path : '/fs' + path
+openDocument = async (url) => {
+  const file = await $fs.readFile(url) // url 可为 /fs 引用或树路径
+  currentPath = file.path             // 归一后的树路径
+  // 继续读取 file.content（string | Blob）
+}
 ```
 
-不要把 `/fs` 当成真实存储位置，也不要假设文件一定在云端或当前浏览器。对技能而言，它只是一个可由 `$fs` 读写的地址。
+对外生成 `/fs` 链接时，路径段按协议编码一次；不要重复编码，也不要把 `/fs` 当成真实存储位置。不要假设文件一定在云端或当前浏览器，更不要拆成设备、目录、项目名等多套状态。
 
 ## 4. 文件型文档
 
@@ -134,7 +141,7 @@ if (target) await $fs.writeFile(target.path, serializeDocument())
 
 编辑页必须：
 
-1. 声明 `pageDesc.commands` 中的 `open`，handler 接收 `{url, paths}`：`paths` 是 `/fs` URL 数组，`url` 是首个；例如 `win(id).open({url: '/fs/.../doc.ext', paths: ['/fs/.../doc.ext']})`；
+1. 声明 `pageDesc.commands` 中的 `open`，handler 接收 `{url, paths}`：`paths` 是 `/fs` URL 数组，`url` 是首个；例如 `win(id).open({url: '/fs/.../doc.ext', paths: ['/fs/.../doc.ext']})`。`url` 可直接交给 `$fs.readFile`，不要手写不完整的去前缀转换；
 2. 在 `<script active>` 中读取当前 `$router.query.url`，调用与 `open` 相同的打开函数；不能只在 `setup` 或 mounted 中初始化，因为它们只运行一次；
 3. 同时保留 `$router.onChange`：缓存页重新进入由 `active` 负责，active 状态下的 query-only 切换由 `onChange` 负责。两者共用 `initPage`，再以 `url|new` 防重；完整模板见 `ui-component.md` §3；
 4. 首页、平台 opener 和 AI 指令共用同一个打开实现，不各写一套；不同 URL 必须重新读取 `$fs` 内容，不能只更新标题或路径。

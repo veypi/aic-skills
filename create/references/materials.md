@@ -20,10 +20,11 @@
 | `$message` | 平台通知与确认：`info/success/warning/error/confirm`；技能不自造 toast |
 | `<widgets-*>` | 平台公共组件（全局别名 `/widgets`，页面直接写标签，不手拼前缀）：`<widgets-host-connector>` 设备选择器、`<widgets-fs-picker>`/`<widgets-fs-browser>` 文件选择与浏览、`<widgets-viewer-md>`/`<widgets-viewer-json>`/`<widgets-viewer-preview>` 文件预览；契约见 [ui-component.md](ui-component.md) |
 
-**路径形态**：`$fs` 用完整树路径——`/cloud/...`（云端）、`/page/...`（页面本地）、
-`/{host_id}/...`（设备）。相对路径会被判非法。用户与页面指令使用 `/fs/...` 引用形态，进入 `$fs`
-前去掉 `/fs` 前缀。UI 文档、项目与素材默认都走这里，不另建私有项目库；首页、存档和相对资源契约见
-[ui-storage.md](ui-storage.md)。
+**路径形态**：`$fs` 内部树路径为 `/cloud/...`（云端）、`/page/...`（页面本地）、
+`/{host_id}/...`（设备），相对路径非法；选择器和文件结果通常返回这种形态。`$fs` 也能直接接收公开
+`/fs/...` URL，并逐段 percent-decode，不要只用正则删前缀后把编码串当真实文件名。应用内部保存树路径，
+用户链接与页面指令使用 `/fs` 引用。UI 文档、项目与素材默认都走这里，不另建私有项目库；首页、存档和
+相对资源契约见 [ui-storage.md](ui-storage.md)。
 
 ## 2. 资源的统一读法
 
@@ -35,7 +36,7 @@
 - 查询条件相同的请求会共享，但**每个页面各自释放自己的 handle**。
 - 表单草稿保持局部，**不要直接改共享实体**。
 
-## 3. 三个通道（谁能对谁说话）
+## 3. 四类通道（谁能对谁说话）
 
 | 通道 | 方向 | 载体 | 例子 |
 |---|---|---|---|
@@ -73,10 +74,10 @@ const pick = await $mod.$fs.pickFiles({ accept: ['.md', '.txt'], multiple: false
 if (pick) { text = await readText(pick.path) }
 
 // 另存为（只返回目标路径，自行写入）
-const target = await $mod.$fs.pickSavePath({ name: current || 'a.md', ext: 'md', start: dir })
+const target = await $mod.$fs.pickSavePath({ name: current || 'a.md', ext: '.md', start: dir })
 if (target) await $mod.$fs.writeFile(target.path, text)
 
-// 导出为浏览器下载
+// 仅用户明确要求浏览器下载时使用；默认导出应先经 $fs.pickSavePath 选择位置并 writeFile。
 saveBlob = (name, blob) => {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
@@ -100,4 +101,4 @@ saveBlob = (name, blob) => {
 - 技能 API 三端连通：同一身份在 Host/Pod 用内建 curl 读；有写接口时再做批量写入与读回。
 - 页面挂载失败 → 红色 `[vhtml] ... failed` 占位（不是白屏）。
 - 错误登记：`window.__vhtml_dev.errors`（含代码预览）。
-- 刷新窗口：AI 侧 `reload [win_id]`；详细日志：`localStorage.debug = 1`。
+- 刷新窗口：AI 在 page exec JS 中调用 `reload({id: win_id})`（省略 `id` 刷新活动窗口）；详细日志：`localStorage.debug = 1`。

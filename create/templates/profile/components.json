@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "base": "default",
+  "base": "",
   "registry": {
     "components": {
       "os.dock": "your-skill:dock"

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
+import {existsSync, readFileSync, readdirSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
@@ -81,4 +81,102 @@ test('UI guidance points to platform public components and the shared device ser
   assert.match(materials, /openTools/)
   assert.match(skill, /<widgets-host-connector>/)
   assert.match(skill, /不自造设备选择/)
+})
+
+test('manual links and indexed references resolve to real files', () => {
+  const walk = (dir) => readdirSync(dir, {withFileTypes: true}).flatMap((entry) => {
+    const path = join(dir, entry.name)
+    return entry.isDirectory() ? walk(path) : [path]
+  })
+  for (const file of walk(root).filter((path) => path.endsWith('.md'))) {
+    const text = readFileSync(file, 'utf8')
+    for (const match of text.matchAll(/\[[^\]]+\]\(([^)]+\.md)\)/g)) {
+      const target = match[1]
+      if (/^[a-z]+:/.test(target)) continue
+      assert.ok(existsSync(join(dirname(file), target)), `${file}: missing ${target}`)
+    }
+  }
+  const skill = read('SKILL.md')
+  for (const match of skill.matchAll(/^\| `(references\/[^`]+\.md)`/gm)) {
+    assert.ok(existsSync(join(root, match[1])), 'missing indexed reference ' + match[1])
+  }
+  assert.match(skill, /目标包内.*`references\/design\.md`/)
+})
+
+test('version, URL prefix and device installation rules stay unambiguous', () => {
+  const pkg = read('references/cloud-package.md')
+  const ui = read('references/ui-component.md')
+  const device = read('references/device-cli.md')
+  const example = read('examples/device_tool/SKILL.md')
+  assert.doesNotMatch(pkg, /改了内容就 bump/)
+  assert.match(pkg, /日常修改不主动 bump/)
+  assert.match(pkg, /不要再手拼 `\$mod\.scoped`/)
+  assert.match(ui, /普通 `fetch`/)
+  assert.match(ui, /document\.createElement/)
+  assert.doesNotMatch(device, /commands install mytool|packages\/mytool/)
+  assert.doesNotMatch(example, /commands install mytool|packages\/mytool|other_tool/)
+  assert.match(example, /commands install <skill_id>/)
+  assert.match(read('examples/device_tool/src/main.go'), /Name:\s+"ping"/)
+})
+
+test('file, Profile and data examples match their current contracts', () => {
+  const storage = read('references/ui-storage.md')
+  const materials = read('references/materials.md')
+  const profile = read('references/ui-profile.md')
+  const profileExample = read('examples/profile_demo/README.md')
+  const todos = JSON.parse(read('examples/todo_min/tables/todos.json'))
+  assert.doesNotMatch(storage, /replace\(\/\^\\\/fs/)
+  assert.match(storage, /直接接收 `\/fs` URL/)
+  assert.match(materials, /ext: '\.md'/)
+  assert.match(materials, /reload\(\{id: win_id\}\)/)
+  assert.match(profile, /\?safe=1/)
+  assert.match(profile, /正式档 `base` 为空/)
+  assert.match(profileExample, /`openers` 是会实际生效的有序规则表/)
+  assert.deepEqual(todos.indexes.find((index) => index.unique)?.fields, ['user_id', 'id'])
+})
+
+test('all shipped UI examples and templates have complete bilingual static keys', () => {
+  const pages = [
+    'ui/index.html',
+    'examples/hello/ui/index.html',
+    'examples/notes/ui/index.html',
+    'examples/todo_min/ui/index.html',
+    'templates/skill/ui/index.html',
+  ]
+  for (const page of pages) {
+    const html = read(page)
+    const langs = JSON.parse(read(join(dirname(page), 'langs.json')))
+    const keys = new Set([...html.matchAll(/\$t\(['"]([^'"]+)['"]/g)].map((match) => match[1]))
+    assert.ok(keys.size > 0, page + ' has no static translations')
+    for (const locale of ['zh-CN', 'en-US']) {
+      for (const key of keys) assert.ok(langs[locale]?.[key], `${page}: ${locale} missing ${key}`)
+    }
+    assert.doesNotMatch(html, /placeholder="要做什么|>归零<|>添加<|>删除</)
+  }
+  for (const page of pages.slice(1)) assert.match(read(page), /<v-btn/)
+  const todoLangs = JSON.parse(read('examples/todo_min/ui/langs.json'))
+  for (const locale of ['zh-CN', 'en-US']) {
+    for (const key of ['_todo.priority.normal', '_todo.priority.important', '_todo.priority.urgent']) {
+      assert.ok(todoLangs[locale]?.[key], `${locale} missing ${key}`)
+    }
+  }
+})
+
+test('file UI and page command examples implement what their descriptions promise', () => {
+  const notes = read('examples/notes/ui/index.html')
+  const notesDoc = read('examples/notes/SKILL.md')
+  const template = read('templates/skill/ui/index.html')
+  const createUI = read('ui/index.html')
+  assert.match(notes, /pickFiles/)
+  assert.match(notes, /pickSavePath/)
+  assert.match(notes, /notes_recent/)
+  assert.match(notes, /localStorage/)
+  assert.doesNotMatch(notes, /\$fs\.list|notes_list/)
+  assert.doesNotMatch(notesDoc, /notes_list|默认目录/)
+  assert.match(template, /rows: await load\(\)/)
+  assert.match(createUI, /v:value="prompt"/)
+  assert.match(createUI, /<button class="cta/)
+  assert.doesNotMatch(createUI, /<v-btn class="cta/)
+  assert.match(createUI, /user_prompt/)
+  assert.doesNotMatch(createUI, /建一张笔记表和增删查接口/)
 })

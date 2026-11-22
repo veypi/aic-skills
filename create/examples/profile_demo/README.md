@@ -8,11 +8,11 @@
 | `registry.slots` | 给 `/ai/msg/tools/exec.html` 的真实 `actions` 插槽填自己的片段 | 片段必须**纯结构**（无脚本/无数据绑定）且放本人空间；apply 后用 `profile({action: 'inspect'})` 确认 `hit:true` |
 | `layout` | 窗口树与窗口记录 | 独立于 registry，由 OS 布局管道消费 |
 
-Launcher/components/openers 若在 registry 中保存贡献引用，第一阶段只保存、不自动装配；aliases/slots 的修改需要 apply/reload。
+`components` 当前只保存贡献声明，不自动装配；`openers` 是会实际生效的有序规则表，不是“只保存”的贡献引用；aliases/slots 的修改需要 apply/reload。Launcher 没有 registry 声明面。
 
 ## 用起来
 
-1. 先把一个纯结构片段（例如只有 `<div>自定义 actions</div>`）写到 `/u/{uid}/slot.html`，再把 `profile.json` 里 slot 的 `admin` 换成实际 uid；对应 URL 必须保持 `/fs/cloud/u/{uid}/slot.html` 形态。
+1. 先把一个纯结构片段（例如只有 `<div>自定义 actions</div>`）写到 `/u/{uid}/slot.html`，并把 `profile.json` 里的 `{uid}` 换成实际 uid；对应 URL 必须保持 `/fs/cloud/u/{uid}/slot.html` 形态。
 2. 把改好的 `profile.json` 存到 `/u/{uid}/.profile/demo.json`（AI 用 fs 工具写）。
 3. 切过去（页面上下文执行）：
 

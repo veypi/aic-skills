@@ -2,6 +2,8 @@
 
 > 面向"不了解平台实现"的 AI。目标：独立写出一个能打开、能交互、AI 还能操作的界面。
 
+**前置硬要求**：写或改任何 HTML 前，先用 skills 工具加载 `vhtml` 手册并遵守其中的完整框架契约。本文只补技能包的设计、平台服务和验收要求，不替代 vhtml 手册，也不凭 Vue/React 经验猜语法。
+
 ## 1. 形态判定
 
 | 需求 | 形态 | 落位 |
@@ -63,7 +65,9 @@
 - 双向绑定只接受静态属性路径；计算结果用事件处理器赋值。
 - 列表行整体替换（`items[i] = {...}`）会销毁重建行 DOM（焦点丢失）——改字段或用数组 mutator。
 - setup 阶段没有 DOM：需要 DOM 就用事件回调或 `<script>` 块，不要在 setup 里碰 `$refs`。
-- `setup` 只在实例创建时运行一次；普通 `<script>` 在挂载时运行一次；`<script active>` 在首次挂载、缓存路由重新进入和页面恢复可见时运行。
+- `setup` 只在实例创建时运行一次；普通 `<script>` 在挂载时运行一次；`<script active>` 在首次挂载、缓存路由重新进入和 document 恢复可见时运行；配对使用 `<script deactive>` 停止仅可见时才应运行的动画、轮询或流；`<script dispose>` 做最终释放。
+- 每个 script 块都是独立作用域：一个块里的 `const/let/function` 不能被另一个块读取；跨块共享走 `$data`（setup 裸赋值）、`$mod` 或导入模块。监听、定时器、observer 和外部句柄用 `$scope.addCleanup` 等实例拥有机制收尾。
+- vhtml 的 active 只覆盖路由和 **document** 可见性，不自动知道 OS 窗口被最小化/隐藏。设备流、画面刷新等昂贵工作还要观察最近的 `[data-view-visible]` 宿主（MutationObserver + `visibilitychange`），不可见时停止，恢复时重启，并在 dispose 断开 observer。
 - 路由参数驱动的装载放进 `<script active>`，每次激活读取当前 `$router.query`；页内持续监听再配 `$router.onChange`。用 `url|case|new` 之类的路由 key 防重，不把参数快照藏在只执行一次的初始化里。
 
 **`active` 与 `onChange` 都必须保留，不能互相替代**：`active` 覆盖首次挂载、缓存页重新进入和恢复可见；页面已经 active 时，从 `?url=A` 原地切到 `?url=B` 属于 query-only 变化，不会重新激活，只能由 `onChange` 捕获。不要在 `setup` 或普通 `<script>` 中只调用一次装载函数。标准模板：
@@ -153,8 +157,11 @@ CSS 只负责业务布局与少量外观调整；确有缺失再写本地组件�
 平台壳向页面注入这些共享服务（可直接用，也可经 `$mod` 读同名服务）：`$fs` `$auth` `$ai`
 `$hosts` `$os` `$skills` `$account` `$catalog` `$pageExec` `$message`。细节见 [materials.md](materials.md)。
 
-包内 API 用 `$fetch('api/xxx')`——相对地址会自动补上包服务前缀。包外资源用 `$mod.scoped`
-前缀或相对路径；**不要手拼前缀、不要写死技能 id**（fork/换部署会 404）。
+包内 API 用 `$fetch('api/xxx')`——相对地址会自动补上包服务前缀。普通 `fetch`（包括 `/xxx`）、
+模板 `<img src>`/`:src` 和 ESM import 都由运行时自动补 `$mod.scoped`，**不要再手拼，否则会变成
+`/skills/cloud/id/skills/cloud/id/...`**。只有 `document.createElement`、第三方库/引擎 DOM 等不经过
+运行时的资源属性才用 `$mod.scoped + '/x.png'`；`@/path` 绕过所有前缀。跨应用或 `/fs` 文件用 `$os.open`，
+不要靠包内绝对 `<a>` 跳出去。**不要写死技能 id**（fork/换部署会 404）。
 
 **UI 用户产物默认存 `$fs`**：文档、项目、素材和导出文件都通过统一文件树读写；打开用
 `$fs.pickFiles`，新建/另存为用 `$fs.pickSavePath`，跨端复制用 `$fs.transfer`。没有打开文档时提供
@@ -273,13 +280,23 @@ await highlight({win_id: 'w1', clear: true})
 
 ## 10. 验收
 
+先在包根运行静态检查；i18n 只经 CLI 管道维护，禁止 `--autoremove`：
+
+```sh
+vhtml check ui
+vhtml i18n scan -ui ui
+```
+
+从源码目录外用 Go CLI 运行、且提示找不到编译核时，先设置
+`VHTML_COMPILE_CORE=/absolute/path/to/vhtml/src/compile.js`；不要把“工具未运行”当成检查通过。
+
 - 页面能打开，控制台无错误占位（挂载失败会显示红色 `[vhtml] ... failed`）。
 - 多页静态 mock 的每个导航目标都已登记且可打开，占位页能返回首页；所有展示出来的主动作都有本地可见结果。
 - 复杂 UI 在接业务前已打开真实技能路由并取得用户确认；没有用说明文案、方法教学或实现原理填充页面。
 - 页面展示真实对象与动作，没有产品说明、方法教学或格式路径等注释型内容；正常打开、新建与切换不弹成功提示。
-- 中英文可见文案完整，i18n 扫描无缺失；通知使用 `$message`，没有自定义 toast。
-- 缓存页面重新激活后读取当前路由参数，首次挂载不会重复装载。
-- 资源无 404；相对路径在包内与用户空间两种落位都成立。
+- 中英文可见文案完整，i18n 扫描无缺失；动态 key 用 `_` 前缀并经 `vhtml i18n add` 补齐；通知使用 `$message`，没有自定义 toast。
+- 缓存页面重新激活后读取当前路由参数，首次挂载不会重复装载；`deactive`/窗口隐藏与 `dispose` 的停止、恢复和释放路径都已检查。
+- 资源无 404；普通 fetch/模板/import 没有手拼 `$mod.scoped`，运行时 DOM 使用完整路径。
 - 亮色/暗色主题下都可读（只用 token 就自动成立）。
 - 声明了 pageDesc 的命令能被 AI 经 `win(id).command(data)` 调通，直接返回结构化业务数据或文本，错误明确抛出。
 - 交互元素可用键盘聚焦，悬停/聚焦有可见反馈。

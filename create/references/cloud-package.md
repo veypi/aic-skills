@@ -19,7 +19,7 @@
 example/
   SKILL.md              必需：给 AI 的说明书（frontmatter + 正文）
   ui/index.html         可选：包内页面（裸入口加载它）
-  ui/langs.json         可选：包内文案（i18n）
+  ui/langs.json         有用户可见文案时必需：中英文 i18n（经 vhtml i18n 管道维护）
   api/get.list.sqlx     可选：云端接口（方法.名字.sqlx）
   tables/items.json     可选：数据表声明
   manifest.json         可选：schema 1 包声明（ui.pages / host，包根）
@@ -35,7 +35,7 @@ example/
 | 字段 | 说明 |
 | --- | --- |
 | `name` | 必填，**必须与注册表行的 name 完全一致**（内建包还须等于目录名） |
-| `version` | 内容版本，数字点分（`1.0.0`）；改了内容就 bump。普通公开包的 release 规则见 publishing；官方内嵌包还用它组成 `skills.builtin` 指纹 |
+| `version` | 内容版本，数字点分（`1.0.0`）；日常修改不主动 bump，只有用户明确确定发版时才统一修改。普通公开包的 release 规则见 publishing；官方内嵌包还用它组成 `skills.builtin` 指纹 |
 | `nickname` | 列表里显示的名字 |
 | `description` | 一句话说明"什么时候用"——这是 AI 检索技能的主要依据 |
 | `keywords` | 关键词列表 |
@@ -112,7 +112,7 @@ grant fs /skills/{skill_id}
 | 设备/Pod 调包内 API | exec/vsh 内建 `curl {url_prefix}/api/...`，身份自动注入；页面文件内容仍用 `pull` 或下载接口 |
 
 **不要写死技能 id 或手拼前缀**——fork 或换部署后会 404。页内导航用相对页面名
-（`$router.push('sub')`），资源用相对路径或 `$mod.scoped`。
+（`$router.push('sub')`）。组件内普通 `fetch`、ESM import 与模板资源直接写相对路径或 `/xxx`，运行时自动补包前缀，**不要再手拼 `$mod.scoped`**；只有 `document.createElement`、第三方库/引擎 DOM 不经过自动前缀时，才用 `$mod.scoped + '/x.png'` 组成完整包内资源路径。包外 AI/Host/Pod 调用使用运行时取得的 `url_prefix`。Profile opener 是例外：它的 `page` 必须显式写 `<skill_id>:<page_id>`，见 [ui-profile.md](ui-profile.md)。
 
 ## 6. 各部分的分工
 
@@ -148,6 +148,6 @@ grant fs /skills/{skill_id}
 ## 9. 验收
 
 - SKILL.md 可执行、引用完整（引用的文件都存在）。
-- 页面能打开，资源无 404；接口按用户隔离（换个账号看不到别人的数据）；设备批处理脚本实测过 Host/Pod 读写与失败停止。
+- 页面能打开，资源无 404；`vhtml check ui` 与 `vhtml i18n scan -ui ui` 通过；接口按用户隔离（换个账号看不到别人的数据）；设备批处理脚本实测过 Host/Pod 读写与失败停止。
 - 包内没有二进制、构建产物、用户数据、密钥。
 - `description` 说清了"什么时候用"与"什么时候别用"。

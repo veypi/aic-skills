@@ -1,156 +1,142 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <title>待办清单</title>
+  <meta charset="utf-8" />
+  <title>{{ $t('todo.title') }}</title>
   <style>
-    /* 样式规范：页面底色/字体由 OS 统一提供（body 只写布局）；颜色用平台设计 token——见 create/references/ui-component.md「样式」节 */
     body { height: 100%; display: flex; flex-direction: column; container-type: inline-size; }
-    .bar { display: flex; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border-color); }
-    .bar input, .bar select { padding: 6px 10px; border-radius: var(--radius-lg); border: 1px solid var(--border-color); background: var(--bg-color-secondary); color: var(--text-color); }
-    .bar input { flex: 1; min-width: 0; }
-    .bar select { flex: 0 0 84px; }
-    .bar button { padding: 6px 14px; border-radius: var(--radius-lg); border: 1px solid transparent; background: var(--color-primary); color: var(--color-primary-text); cursor: pointer; transition: background var(--transition-fast); }
-    .bar button:hover { background: var(--color-primary-hover); }
-    .list { flex: 1; overflow: auto; padding: 10px 12px; }
-    .item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: var(--radius-lg); margin-bottom: 8px; background: var(--bg-color-secondary); }
-    .item.done .title { text-decoration: line-through; opacity: .45; }
+    .bar { display: grid; grid-template-columns: minmax(0, 1fr) 120px auto; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); border-bottom: 1px solid var(--border-color); }
+    .list { flex: 1; overflow: auto; padding: var(--spacing-sm) var(--spacing-md); }
+    .item { display: flex; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-sm); margin-bottom: var(--spacing-sm); }
+    .item.done .title { text-decoration: line-through; opacity: .55; }
     .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .item input[type="checkbox"] { accent-color: var(--color-primary); }
-    .pri { font-size: var(--font-size-xs); padding: 1px 8px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--color-primary) 14%, transparent); color: var(--color-primary); white-space: nowrap; }
-    .del { border: 0; background: none; color: var(--text-color-tertiary); cursor: pointer; }
-    .del:hover { color: var(--color-danger); }
-    .empty { text-align: center; color: var(--text-color-tertiary); padding: 36px 0; }
-    .foot { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--border-color); font-size: var(--font-size-xs); color: var(--text-color-secondary); }
-    .foot button { padding: 5px 12px; border-radius: var(--radius-lg); border: 1px solid var(--border-color); background: var(--bg-color-tertiary); color: var(--text-color); cursor: pointer; }
-    .foot button:hover { border-color: var(--border-color-hover); }
-    /* 窗口变窄时收起次要元素（@container = 按窗口宽度；不要用 @media） */
+    .empty { text-align: center; color: var(--text-color-tertiary); padding: var(--spacing-xl) 0; }
+    .foot { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); border-top: 1px solid var(--border-color); font-size: var(--font-size-xs); color: var(--text-color-secondary); }
     @container (max-width: 560px) {
-      .bar select { display: none; }
+      .bar { grid-template-columns: minmax(0, 1fr) auto; }
+      .bar .priority { display: none; }
       .pri { display: none; }
     }
   </style>
 </head>
 <body>
   <div class="bar">
-    <input v:value="draft" @keyup.enter="add()" placeholder="要做什么？（回车添加）" />
-    <select v:value="priority">
-      <option value="0">普通</option>
-      <option value="1">重要</option>
-      <option value="2">紧急</option>
-    </select>
-    <button @click="add()">添加</button>
+    <v-input v:value="draft" :placeholder="$t('todo.placeholder')" @keyup.enter="add()"></v-input>
+    <v-input class="priority" type="select" v:value="priority" :opts="{options: priorityOptions()}"></v-input>
+    <v-btn @click="add()">{{ $t('todo.add') }}</v-btn>
   </div>
   <div class="list">
-    <div v-if="!items.length" class="empty">暂无待办</div>
-    <div v-for="item in items" class="item" :class="{ done: item.done }">
-      <input type="checkbox" :checked="item.done" @change="toggle(item)" />
+    <div v-if="!items.length" class="empty">{{ $t('todo.empty') }}</div>
+    <v-card v-for="item in items" class="item" :class="{ done: item.done }">
+      <input type="checkbox" :checked="!!item.done" @change="toggle(item)" />
       <span class="title">{{ item.title }}</span>
-      <span v-if="item.priority > 0" class="pri">{{ priorityLabel(item.priority) }}</span>
-      <button class="del" @click="remove(item)">删除</button>
-    </div>
+      <v-tag v-if="item.priority > 0" class="pri">{{ priorityLabel(item.priority) }}</v-tag>
+      <v-btn variant="ghost" color="danger" @click="remove(item)">{{ $t('todo.remove') }}</v-btn>
+    </v-card>
   </div>
   <div class="foot">
-    <span>{{ doneCount() }} / {{ items.length }} 已完成</span>
-    <button @click="clearDone()">清除已完成</button>
+    <span>{{ $t('todo.progress', {done: doneCount(), total: items.length}) }}</span>
+    <v-btn variant="outline" size="sm" @click="clearDone()">{{ $t('todo.clear_done') }}</v-btn>
   </div>
 
   <script setup>
-    // ===== $data =====
     items = []
     draft = ''
     priority = '0'
 
-    // 页面展示助手
-    priorityLabel = (p) => ['普通', '重要', '紧急'][Number(p)] || '普通'
+    priorityOptions = () => [
+      {value: '0', label: $t('_todo.priority.normal')},
+      {value: '1', label: $t('_todo.priority.important')},
+      {value: '2', label: $t('_todo.priority.urgent')},
+    ]
+    priorityLabel = (p) => $t(['_todo.priority.normal', '_todo.priority.important', '_todo.priority.urgent'][Number(p)] || '_todo.priority.normal')
     doneCount = () => items.filter((it) => it.done).length
     genId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+    report = (error) => $message.error($t('todo.error', {message: String(error?.message || error)}))
 
-    // ===== 数据读写（$mod.$fetch：相对路径自动加包前缀） =====
     load = async () => {
-      const r = await $mod.$fetch('api/todos')
+      const r = await $fetch('api/todos')
       items = r.rows || []
+      return items
     }
-
-    add = async (title, pri) => {
-      const t = (title == null ? draft : String(title)).trim()
-      if (!t) return null
+    createTodo = async (title, pri) => {
+      const text = String(title || '').trim()
+      if (!text) throw new Error('todo_add: title required')
       const id = genId()
-      await $mod.$fetch('api/todo_add', {
+      await $fetch('api/todo_add', {
         method: 'POST',
         body: {
-          id: id, title: t,
+          id: id, title: text,
           priority: String(pri == null ? priority : pri),
           note: '', created_at: new Date().toISOString(),
         },
       })
-      if (title == null) draft = ''
       await load()
       return id
     }
-
-    toggle = async (item, done) => {
-      const v = done == null ? (item.done ? 0 : 1) : Number(done)
-      await $mod.$fetch('api/todo_toggle', { method: 'POST', body: { id: item.id, done: v } })
+    add = async () => {
+      try {
+        await createTodo(draft)
+        draft = ''
+      } catch (error) { report(error) }
+    }
+    setDone = async (item, done) => {
+      const value = done == null ? (item.done ? 0 : 1) : Number(done)
+      await $fetch('api/todo_toggle', { method: 'POST', body: { id: item.id, done: value } })
       await load()
     }
-
+    toggle = async (item) => {
+      try { await setDone(item) } catch (error) { report(error) }
+    }
+    removeTodo = async (item) => {
+      await $fetch('api/todo_remove', { method: 'POST', body: { id: item.id } })
+      await load()
+    }
     remove = async (item) => {
-      await $mod.$fetch('api/todo_remove', { method: 'POST', body: { id: item.id } })
+      try { await removeTodo(item) } catch (error) { report(error) }
+    }
+    clearDoneTodos = async () => {
+      await $fetch('api/todo_clear_done', { method: 'POST', body: {} })
       await load()
     }
-
     clearDone = async () => {
-      await $mod.$fetch('api/todo_clear_done', { method: 'POST', body: {} })
+      try { await clearDoneTodos() } catch (error) { report(error) }
+    }
+    findTodo = async (id) => {
       await load()
+      const item = items.find((it) => it.id === id)
+      if (!item) throw new Error('todo: not found: ' + id)
+      return item
     }
 
-    // ===== pageDesc：AI 在 page exec JS 中经 win(id).command(data) 调用 =====
     pageDesc = {
-      desc: '待办清单页面（todo_min 示例）',
+      desc: $t('todo.page_desc'),
       commands: [
         {
-          name: 'todo_status', desc: '待办统计', help: 'win(id).todo_status()；返回 {ok, total, done}',
+          name: 'todo_status', desc: $t('todo.status_desc'), help: $t('todo.status_help'),
           handler: async () => { await load(); return { ok: true, total: items.length, done: doneCount() } },
         },
         {
-          name: 'todo_add', desc: '新增待办', help: 'win(id).todo_add({title, priority?})',
-          handler: async (data) => {
-            const title = String(data?.title || '').trim()
-            if (!title) throw new Error('todo_add: title required')
-            const id = await add(title, data?.priority)
-            if (!id) throw new Error('todo_add: empty title')
-            return { ok: true, id }
-          },
+          name: 'todo_add', desc: $t('todo.add_desc'), help: $t('todo.add_help'),
+          handler: async (data) => ({ ok: true, id: await createTodo(data?.title, data?.priority) }),
         },
         {
-          name: 'todo_toggle', desc: '切换/设置完成状态', help: 'win(id).todo_toggle({id, done?})；done 缺省时翻转',
-          handler: async (data) => {
-            const item = items.find((it) => it.id === data?.id)
-            if (!item) throw new Error('todo_toggle: not found: ' + data?.id)
-            await toggle(item, data?.done)
-            return { ok: true }
-          },
+          name: 'todo_toggle', desc: $t('todo.toggle_desc'), help: $t('todo.toggle_help'),
+          handler: async (data) => { const item = await findTodo(data?.id); await setDone(item, data?.done); return { ok: true } },
         },
         {
-          name: 'todo_remove', desc: '删除待办', help: 'win(id).todo_remove({id})',
-          handler: async (data) => {
-            const item = items.find((it) => it.id === data?.id)
-            if (!item) throw new Error('todo_remove: not found: ' + data?.id)
-            await remove(item)
-            return { ok: true }
-          },
+          name: 'todo_remove', desc: $t('todo.remove_desc'), help: $t('todo.remove_help'),
+          handler: async (data) => { const item = await findTodo(data?.id); await removeTodo(item); return { ok: true } },
         },
         {
-          name: 'todo_clear_done', desc: '清除全部已完成', help: 'win(id).todo_clear_done()',
-          handler: async () => { await clearDone(); return { ok: true, total: items.length } },
+          name: 'todo_clear_done', desc: $t('todo.clear_desc'), help: $t('todo.clear_help'),
+          handler: async () => { await clearDoneTodos(); return { ok: true, total: items.length } },
         },
       ],
     }
-  </script>
 
-  <script>
-    // 挂载完成后加载数据（跨块共享走 $data：load 是 setup 里的裸赋值）
-    load()
+    mount = () => load().catch(report)
   </script>
+  <script>mount()</script>
 </body>
 </html>

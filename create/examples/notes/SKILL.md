@@ -2,14 +2,15 @@
 name: notes
 version: 0.1.0
 nickname: 笔记示例
-description: 文件驱动型示例：页面浏览/编辑用户空间的 .md 文件（$fs 读写 + 打开/另存为对话框 + pageDesc 指令），演示"AI 写文件、页面展示"的协作模式
-keywords: [示例, 文件, $fs, markdown, 指令]
+description: 文件驱动型示例：通过统一 $fs 打开、新建、编辑和另存 Markdown，提供最近记录首页与 pageDesc 指令，演示 AI 写文件、页面读取展示的协作模式
+keywords: [示例, 文件, $fs, markdown, 指令, 最近记录]
 ---
 
 # notes（文件驱动示例）
 
-内容以文件为准（不是数据库）：默认目录 `/cloud/u/{uid}/notes/`（`/u/{uid}/notes/` 的 $fs 树路径写法），页面可切换其它目录。
-这是 ppt / drawio 一类「文件即数据」模式的最小版：**AI 用 fs 工具写文件 → 页面指令刷新展示；用户页面编辑 → 保存落盘**。
+内容以用户选择的文件为准，不建数据库，也不维护应用私有目录或项目库。首页提供「打开 / 新建 / 最近记录」；编辑器可保存、另存为或关闭回首页。最近记录只在 localStorage 保存少量 `$fs` 树路径与时间，移除记录不会删除文件。
+
+这是文件型 UI 的最小版：**AI 用 fs 工具写文件 → 页面指令打开展示；用户页面编辑 → 保存落盘**。`$fs` 可直接接收 `/fs` URL，内部当前路径使用文件结果返回的树路径。
 
 > **复制改造**：按 `create/references/cloud-package.md` §4 在 page exec 中用同源 `fetch` 建行，再 `grant fs /skills/{id}` 后把本目录内容写进 `/skills/{id}/`（fs 工具路径）；同步修改 frontmatter 的 `name`、`nickname`/`description`。
 
@@ -19,23 +20,24 @@ keywords: [示例, 文件, $fs, markdown, 指令]
 
 | 指令 | 说明 |
 | --- | --- |
-| `notes_status()` | `{ok, ready, dir, current, files}` |
-| `notes_list({dir?})` | 列当前目录文件（传 dir 先切目录） |
-| `notes_open({path})` | 打开文件到编辑区（接受 `/cloud/u/...`、`/u/...` 或目录内文件名） |
-| `notes_save({path?})` | 保存编辑区到当前文件（传 path 另存） |
-| `notes_new({name?})` | 新建空笔记并打开（自动补 `.md`） |
-| `notes_set_dir({dir})` | 切换工作目录 |
+| `notes_status()` | 返回 `{ok, ready, current, dirty, recent}`，其中 `recent` 是记录数 |
+| `notes_recent()` | 返回最近记录 `{ok, items}`；它只是历史索引，不是目录文件清单 |
+| `notes_open({path})` | 打开 `/fs/...` 引用或 `$fs` 树路径；也可传 `{url}` |
+| `notes_new({path})` | 在指定完整路径新建空笔记并打开；页面上的“新建”则通过 `$fs.pickSavePath` 选位置 |
+| `notes_save({path?})` | 保存编辑区；传 path 时直接写到新位置，缺省写回当前文件 |
+| `notes_close()` | 关闭当前文档并返回首页；AI 显式调用即表示接受丢弃未保存草稿 |
 
 ## AI 协作范式
 
 ```js
 // 先用 fs 工具写 /u/{uid}/notes/会议记录.md，再在 page exec 中执行：
 const opened = await open({url: '/skills/cloud/{skill_id}'})
-return await win(opened.win_id).notes_open({path: '/u/{uid}/notes/会议记录.md'})
-// 用户在页面上编辑后点保存，或调用 win(opened.win_id).notes_save()
+return await win(opened.win_id).notes_open({path: '/fs/cloud/u/{uid}/notes/会议记录.md'})
+// 用户编辑后点保存，或调用 win(opened.win_id).notes_save()
 ```
 
 ## 文件说明
 
-- `ui/index.html`：侧栏文件列表 + 编辑区；演示 `$fs.list/readFile/writeFile/pickFiles/pickSavePath` 全套文件交互。
+- `ui/index.html`：打开/新建/最近记录首页 + 编辑器；演示 `$fs.readFile/writeFile/pickFiles/pickSavePath`、未保存状态和 pageDesc 指令。
+- `ui/langs.json`：中英文界面文案，由 `vhtml i18n scan/add` 维护。
 - 无 tables/api：数据在文件里，不需要 sqlx。

@@ -8,17 +8,25 @@
 
 ```json
 {
+  "title": "示例条目",
+  "description": "每行一条属于当前用户的记录",
   "fields": [
-    { "name": "user_id", "type": "string" },
-    { "name": "title", "type": "string", "required": true },
-    { "name": "qty", "type": "int" }
+    { "name": "user_id", "type": "string", "required": true },
+    { "name": "title", "type": "string", "required": true, "description": "显示标题" },
+    { "name": "qty", "type": "int", "default": 0 },
+    { "name": "status", "type": "string", "default": "todo", "enum": ["todo", "done"] }
+  ],
+  "indexes": [
+    { "fields": ["user_id"] }
   ]
 }
 ```
 
 - 字段名小写 snake_case；类型只可用 `string` / `text` / `number` / `int` / `bool` / `json` / `time`。
+- 表支持 `title/description`；字段支持 `title/description/required/default/enum`；`indexes[]` 的每项为 `{name?, fields, unique?}`。需要业务 id 且按用户隔离时，唯一索引应包含 `user_id`，例如 `{"fields":["user_id","id"],"unique":true}`，不要把 `id` 单独做成跨用户全局唯一。
+- 表结构演进是惰性 **additive** 迁移：只加字段/索引，不删字段、不改名、不改类型；破坏性重建不是声明式迁移能力。
 - **每张表都要有 `user_id` 字段**——行级隔离靠它（接口里用 `user_id = :user_id` 过滤）。
-- 平台**不生成隐式业务主键**。需要 `id` 时可显式使用 SQLite `rowid AS id`，或自行声明 `id`、加唯一索引并在应用层生成值（见 `examples/todo_min`）；不要使用自增列。owner 自己看数据/修数据的手段（原始 SQL 与行后台）见 §4。
+- 平台**不生成隐式业务主键**。需要 `id` 时可显式使用 SQLite `rowid AS id`，或自行声明 `id`、加上述复合唯一索引并在应用层生成值（见 `examples/todo_min`）；不要使用自增列。owner 自己看数据/修数据的手段（原始 SQL 与行后台）见 §4。
 
 ## 2. 接口声明
 
@@ -166,9 +174,9 @@ return await res.json()
 
 1. 忘了 `user_id = :user_id` → 跨用户可见，审核与安全双重问题。
 2. 试图用客户端传的 `user_id` → 服务端会覆盖，值无效。
-3. `select *` → 表结构变了就炸。
+3. `select *` → additive 加列后返回形状悄悄变化，还可能多取不需要的数据；始终明确列名。
 4. 一次拉全表 → 慢且危险，加 LIMIT。
-5. 接口名里带中文或空格 → 寻址麻烦，用小写短横线。
+5. 接口名只可用小写字母/数字开头，后续可含小写字母、数字、`_`、`-`；与页面指令统一使用一种风格（本手册示例用 snake_case）。
 6. 依赖数据库时钟或方言函数会让接口行为难测；时间值优先由调用方用参数显式传入。
 
 ## 7. 验收

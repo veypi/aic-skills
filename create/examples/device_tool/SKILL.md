@@ -13,7 +13,7 @@ icon: fa-solid fa-terminal
 
 ## 适用场景
 
-需要在用户设备上注册一个可发现、可保持连接的工具服务。只跑一次性命令时，改用普通原生 CLI（见 `hello`）。
+需要在用户设备上注册一个可发现、可保持连接的工具服务。只跑一次性命令时，改用普通原生 CLI（见仓库根包 `aic-skills/hello`，不是 `create/examples/hello`）。
 
 ## 构建
 
@@ -30,21 +30,21 @@ cd ..
 ## 安装与调用
 
 ```sh
-# 下载、解包并注册，运行期生效，无需重启 pod/aic
-commands install mytool
+# 下载、解包并注册，运行期生效，无需重启 pod/aic。
+# 使用本包注册表行的真实 skill_id；安装目录也按 skill_id 命名。
+commands install <skill_id>
 
 # 云端包只保存源码：在设备安装目录编译出 bin/mytool
-cd ~/.aic/packages/mytool/src
+cd ~/.aic/packages/<skill_id>/src
 cp go.mod.example go.mod && go mod tidy
 mkdir -p ../bin && go build -o ../bin/mytool .
 
 mytool
 mytool ping --help
 mytool ping --json
-mytool other_tool --name 值 --count 3   # 标量参数自动映射为同名 flag
 ```
 
-`mytool` 无参列出工具（附每个工具的 flag 摘要），`ping` 返回 `content` 中的 `pong`。
+`mytool` 是 manifest 中的命令别名，无参列出工具（附每个工具的 flag 摘要）；本例只提供 `ping`，返回 `content` 中的 `pong`。
 标量参数用同名 flag；对象/数组用 `--input -` 经 stdin 传 JSON；长文本用 `--<flag> -` 从 stdin 读该参数的值。
 页面调用使用 `$hosts.openTools(hostId)` 后的 `execCall`，不要拼接业务字符串。
 

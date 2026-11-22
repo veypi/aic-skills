@@ -2,7 +2,7 @@
 name: hello
 version: 0.1.0
 nickname: Hello 示例
-description: 最小技能界面示例（当前 v6.1 格式）：计数器页面 + 三条 pageDesc 指令，演示 vhtml 页面骨架（@container 窗口响应式）与 AI 指令闭环
+description: 最小技能界面示例：计数器页面 + 三条 pageDesc 指令，演示完整 vhtml 文档、@container 窗口响应式、双语与 AI 指令闭环
 keywords: [示例, ui, pageDesc, vhtml, 计数器]
 ---
 
@@ -29,4 +29,5 @@ return {available, before, increased, reset}
 ## 文件说明
 
 - `ui/index.html`：完整 vhtml 组件（完整 HTML 文档 + `<script setup>`）；状态与指令都在 setup 里声明。
+- `ui/langs.json`：中英文界面与指令文案，由 `vhtml i18n scan/add` 维护。
 - 无 tables/api：需要数据面时参考 `examples/todo_min`。

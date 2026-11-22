@@ -28,7 +28,7 @@
 调用：<命令行示例，含参数与 stdin/stdout 约定>
 ```
 
-包里可附 `scripts/hello.sh` 之类的附件，但平台不自动执行它们。最小原生 CLI 示例见根技能 `hello`。
+包里可附 `scripts/hello.sh` 之类的附件，但平台不自动执行它们。最小原生 CLI 示例见仓库根包 `aic-skills/hello`（不是 `create/examples/hello` 的计数器 UI）。
 
 ### 2.1 普通脚本直接批量回写技能 API
 
@@ -107,11 +107,11 @@ MCP stdio 服务必须真正实现 initialize、tools/list、tools/call；示例
 安装与设备侧构建（写进包的 SKILL.md，照 browser/blender/cua 的「安装与构建」小节）：
 
 ```sh
-commands install mytool
+commands install <skill_id>
 # 平台 exec 先允许写设备包目录（本机 owner 终端按本机权限执行）
-grant fs <设备用户 home 的绝对路径>/.aic/packages/mytool
+grant fs <设备用户 home 的绝对路径>/.aic/packages/<skill_id>
 # 云端包只保存源码：在设备安装目录编译出 bin/mytool
-cd ~/.aic/packages/mytool/src
+cd ~/.aic/packages/<skill_id>/src
 cp go.mod.example go.mod && go mod tidy
 mkdir -p ../bin && go build -o ../bin/mytool .
 ```
@@ -130,7 +130,7 @@ commands add mytool -- /absolute/path/to/mytool
 
 ## 5. AI 与页面怎么调用
 
-正式调用面是 **`<alias> <tool>` 服务根命令**：
+正式调用面是 **`<alias> <tool>` 服务根命令**。安装/更新/卸载和包目录使用 `<skill_id>`，调用时才使用 manifest 里的 `<alias>`，两者不能混用。下面 `ping` 是本例真实工具；`other_tool` 仅演示参数形态，需要换成目标服务实际存在的工具与 schema：
 
 ```sh
 exec _host=<设备ID>

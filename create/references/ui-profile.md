@@ -17,14 +17,14 @@ Profile 分为：
 | 正式档 | `/u/{uid}/.profile/<name>.json` | 长期保存，同名覆盖前写 `.bak` |
 | 临时档 | 页面 localStorage | 首次修改桌面时物化，保留最近 20 份 |
 
-URL 参数：缺省读取 `default`；`?profile=none` 不读档；`?profile=<name>` 读取具名档；`?profile=tmp_<id>` 读取临时档。`tmp_` 是保留前缀。
+URL 参数：缺省读取用户 `default`，缺失时回平台默认；`?profile=none` 不读用户档，只读平台默认并禁止持久化；`?profile=<name>` 读取具名档；`?profile=tmp_<id>` 读取临时档。`tmp_` 是保留前缀。`?safe=1` 忽略全部个人定制，是配置损坏时的逃生门。
 
 ## 2. 文档结构
 
 ```json
 {
   "v": 1,
-  "base": "default",
+  "base": "",
   "registry": {
     "components": { "os.dock": "your-skill:dock" },
     "openers": [
@@ -38,7 +38,7 @@ URL 参数：缺省读取 `default`；`?profile=none` 不读档；`?profile=<nam
       {
         "component": "/ai/msg/tools/exec.html",
         "slot": "actions",
-        "url": "/fs/cloud/u/admin/slot.html",
+        "url": "/fs/cloud/u/{uid}/slot.html",
         "mode": "override"
       }
     ]
@@ -56,7 +56,7 @@ URL 参数：缺省读取 `default`；`?profile=none` 不读档；`?profile=<nam
 | 字段 | 含义 | 当前生效方式 |
 | --- | --- | --- |
 | `registry.components` | point → 组件贡献引用 | 第一阶段只保存，不自动绑定 |
-| `registry.openers[]` | 有序打开规则：`{match:{schemes/extensions/prefixes}, page:"<skill_id>:<page_id>"}` | 生效：顺序即优先级，第一个命中生效；用户表先于默认表（内置注册 + 包 manifest 聚合） |
+| `registry.openers[]` | 有序打开规则：`{match:{schemes/extensions/prefixes}, page:"<skill_id>:<page_id>"}` | 生效：顺序即优先级，第一个命中生效；用户表先于默认表（内置注册 + 包 manifest 聚合）。自建技能这里必须写真实 32 位 id，不是 name；内建包 id 才通常等于包名 |
 | `registry.aliases[]` | 个人组件落点定制 | `apply` 后注册生效 |
 | `registry.slots[]` | 个人插槽投影定制 | `apply` 后注册生效 |
 | `layout` | v1 窗口树和窗口记录 | 由 OS 布局管道消费 |
@@ -97,7 +97,7 @@ URL 参数：缺省读取 `default`；`?profile=none` 不读档；`?profile=<nam
 | 命令 | 作用 |
 | --- | --- |
 | `profile({action: 'list'})` | 列出正式档 |
-| `profile({action: 'save', name})` | 保存当前 saved registry 与 layout，写 `.bak` 并清理临时档 |
+| `profile({action: 'save', name})` | 保存当前 saved registry 与 layout，剥离易失键、剔除无效规则并返回 dropped，写 `.bak` 并清理临时档 |
 | `profile({action: 'apply', name})` | 切换到具名档并 reload |
 | `profile({action: 'revert'})` | 弃临时档，回到底档并 reload |
 | `profile({action: 'inspect'})` | 输出来源、saved registry、effectiveRegistry、generation 和 rejected |
@@ -108,4 +108,4 @@ URL 参数：缺省读取 `default`；`?profile=none` 不读档；`?profile=<nam
 - AI 编辑正式档并 apply 后，alias/slot 出现在 effectiveRegistry。
 - components 引用只保存不生效；openers 有序规则表生效，坏规则进 rejected。
 - 无效个人定制能在 rejected 中看到原因。
-- 保存后再次 inspect，base、临时档和 generation 符合预期。
+- 保存后再次 inspect，base、临时档和 generation 符合预期；正式档 `base` 为空，临时档的 `base` 指向其正式底档。

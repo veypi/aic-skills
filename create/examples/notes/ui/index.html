@@ -1,197 +1,205 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <title>笔记</title>
+  <meta charset="utf-8" />
+  <title>{{ $t('notes.title') }}</title>
   <style>
-    /* 样式规范：页面底色/字体由 OS 统一提供（body 只写布局）；颜色用平台设计 token——见 create/references/ui-component.md「样式」节 */
-    body { height: 100%; display: flex; container-type: inline-size; }
-    .side { width: 220px; min-width: 160px; border-right: 1px solid var(--border-color); display: flex; flex-direction: column; }
-    .acts { display: flex; gap: 6px; padding: 8px; border-bottom: 1px solid var(--border-color); }
-    .acts button { flex: 1; padding: 5px 8px; border-radius: var(--radius-lg); border: 1px solid var(--border-color); background: var(--bg-color-tertiary); color: var(--text-color); cursor: pointer; font-size: var(--font-size-sm); }
-    .acts button:hover { border-color: var(--border-color-hover); }
-    .files { flex: 1; overflow: auto; padding: 6px 6px 10px; }
-    .file { padding: 6px 10px; cursor: pointer; border-radius: var(--radius-md); margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-sm); }
-    .file:hover { background: color-mix(in srgb, var(--text-color) 8%, transparent); }
-    .file.active { background: color-mix(in srgb, var(--color-primary) 14%, transparent); color: var(--color-primary); }
-    .empty { text-align: center; color: var(--text-color-tertiary); padding: 24px 0; font-size: var(--font-size-xs); }
-    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-    .toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border-color); }
-    .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-xs); color: var(--text-color-secondary); }
-    .toolbar button { padding: 5px 14px; border-radius: var(--radius-lg); border: 1px solid var(--border-color); background: var(--bg-color-tertiary); color: var(--text-color); cursor: pointer; }
-    .toolbar button:hover { border-color: var(--border-color-hover); }
-    textarea { flex: 1; width: 100%; box-sizing: border-box; border: 0; outline: 0; resize: none; padding: 14px 16px; background: transparent; color: var(--text-color); font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: 1.7; }
-    /* 窗口变窄：侧栏改顶部条（@container = 按窗口宽度；不要用 @media） */
+    body { height: 100%; display: flex; flex-direction: column; container-type: inline-size; }
+    .home { width: min(760px, 100%); margin: 0 auto; padding: clamp(1rem, 5cqw, 3rem); }
+    .home-head { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); margin-bottom: var(--spacing-lg); }
+    .home-head h1 { margin: 0; font-size: var(--font-size-xl); }
+    .actions { display: flex; gap: var(--spacing-sm); }
+    .section-title { margin: var(--spacing-lg) 0 var(--spacing-sm); color: var(--text-color-secondary); font-size: var(--font-size-sm); }
+    .recent { display: flex; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-xs); margin-bottom: var(--spacing-sm); }
+    .recent-main { flex: 1; min-width: 0; padding: var(--spacing-sm); border: 0; background: transparent; color: var(--text-color); text-align: left; cursor: pointer; }
+    .recent-name, .recent-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .recent-path, .recent-time, .empty { color: var(--text-color-secondary); font-size: var(--font-size-xs); }
+    .recent-time { padding: 0 var(--spacing-sm); white-space: nowrap; }
+    .empty { padding: var(--spacing-xl); text-align: center; }
+    .editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .toolbar { display: flex; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); border-bottom: 1px solid var(--border-color); }
+    .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-color-secondary); font-size: var(--font-size-xs); }
+    .state { white-space: nowrap; color: var(--text-color-tertiary); font-size: var(--font-size-xs); }
+    textarea { flex: 1; width: 100%; box-sizing: border-box; border: 0; outline: 0; resize: none; padding: var(--spacing-md); background: transparent; color: var(--text-color); font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: 1.7; }
     @container (max-width: 620px) {
-      body { flex-direction: column; }
-      .side { width: auto; max-height: 38%; border-right: 0; border-bottom: 1px solid var(--border-color); }
+      .home-head { align-items: flex-start; flex-direction: column; }
+      .recent-time, .state { display: none; }
+      .toolbar { flex-wrap: wrap; }
+      .path { flex-basis: 100%; }
     }
   </style>
 </head>
 <body>
-  <div class="side">
-    <div class="acts">
-      <button @click="openPicker()">打开…</button>
-      <button @click="newNote()">新建</button>
+  <section v-if="!current" class="home">
+    <div class="home-head">
+      <h1>{{ $t('notes.home_title') }}</h1>
+      <div class="actions">
+        <v-btn variant="outline" @click="openPicker()">{{ $t('notes.open') }}</v-btn>
+        <v-btn @click="newPicker()">{{ $t('notes.new') }}</v-btn>
+      </div>
     </div>
-    <div class="files">
-      <div v-if="!files.length" class="empty">目录为空</div>
-      <div v-for="f in files" class="file" :class="{ active: f.path === current }"
-           :title="f.path" @click="openFile(f.path)">{{ f.name }}</div>
-    </div>
-  </div>
-  <div class="main">
+    <div class="section-title">{{ $t('notes.recent') }}</div>
+    <div v-if="!recent.length" class="empty">{{ $t('notes.no_recent') }}</div>
+    <v-card v-for="item in recent" class="recent">
+      <button class="recent-main" @click="openFromUI(item.path)">
+        <div class="recent-name">{{ item.name }}</div>
+        <div class="recent-path">{{ item.path }}</div>
+      </button>
+      <span class="recent-time">{{ formatTime(item.openedAt) }}</span>
+      <v-btn variant="ghost" size="sm" :title="$t('notes.remove_recent_hint')" @click="removeRecent(item.path)">{{ $t('notes.remove_recent') }}</v-btn>
+    </v-card>
+  </section>
+
+  <section v-else class="editor">
     <div class="toolbar">
-      <span class="path">{{ current || (dir + '（未打开文件）') }}</span>
-      <button @click="save()">保存</button>
-      <button @click="saveAs()">另存为</button>
+      <span class="path">{{ current }}</span>
+      <span class="state">{{ dirty() ? $t('notes.unsaved') : $t('notes.saved') }}</span>
+      <v-btn variant="outline" size="sm" @click="close()">{{ $t('notes.close') }}</v-btn>
+      <v-btn variant="outline" size="sm" @click="saveAs()">{{ $t('notes.save_as') }}</v-btn>
+      <v-btn size="sm" @click="save()">{{ $t('notes.save') }}</v-btn>
     </div>
-    <textarea v:value="text" placeholder="打开或新建一个文件开始写…（AI 也可以直接写文件，再用 notes_open 展示）"></textarea>
-  </div>
+    <textarea v:value="text" :placeholder="$t('notes.editor_placeholder')"></textarea>
+  </section>
 
   <script setup>
-    // ===== $data =====
     ready = false
-    dir = ''
     current = ''
     text = ''
-    files = []
+    savedText = ''
+    recent = []
+    homeStart = ''
 
-    // 路径归一化：/u/... → /cloud/u/...；裸文件名 → 当前目录下
-    norm = (p) => {
-      let s = String(p || '').trim()
-      if (!s) return s
-      if (s.startsWith('/u/')) return '/cloud' + s
-      if (!s.startsWith('/')) return dir.replace(/\/+$/, '') + '/' + s
-      return s
-    }
-    basename = (p) => String(p || '').split('/').pop()
+    dirty = () => text !== savedText
+    basename = (path) => String(path || '').split('/').filter(Boolean).pop() || path
+    parentOf = (path) => String(path || '').split('/').slice(0, -1).join('/') || '/'
+    storageKey = () => 'create.notes.recent.v1.' + ($mod.$auth?.user?.id || 'anonymous')
+    report = (error) => $message.error($t('notes.error', {message: String(error?.message || error)}))
+    confirmDiscard = async () => !dirty() || await $message.confirm($t('notes.discard_confirm'))
+    formatTime = (value) => $mod.$i18n.d(new Date(value), {dateStyle: 'medium', timeStyle: 'short'})
 
-    // ===== 文件操作（$mod.$fs） =====
-    ensureDir = async () => {
-      try { await $mod.$fs.list(dir) } catch (e) { await $mod.$fs.mkdir(dir) }
-    }
-
-    refresh = async () => {
+    loadRecent = () => {
       try {
-        const r = await $mod.$fs.list(dir)
-        files = (r.items || []).filter((it) => !it.dir).map((it) => ({ name: it.name, path: it.path }))
-      } catch (e) { files = [] }
+        const rows = JSON.parse(localStorage.getItem(storageKey()) || '[]')
+        recent = (Array.isArray(rows) ? rows : []).filter((it) => it && typeof it.path === 'string' && it.path.startsWith('/') && Number.isFinite(it.openedAt)).slice(0, 12)
+      } catch (_) { recent = [] }
     }
-
-    openFile = async (p) => {
-      const path = norm(p)
-      const f = await $mod.$fs.readFile(path)
-      if (f.dir) throw new Error('is a directory: ' + path)
-      current = path
-      const content = f.content
-      if (typeof content === 'string') text = content
-      else if (content && typeof content.text === 'function') text = await content.text()
-      else throw new Error('unsupported text content: ' + path)
+    persistRecent = () => localStorage.setItem(storageKey(), JSON.stringify(recent))
+    addRecent = (path) => {
+      const row = {name: basename(path), path: path, openedAt: Date.now()}
+      recent = [row, ...recent.filter((it) => it.path !== path)].slice(0, 12)
+      persistRecent()
+    }
+    removeRecent = (path) => {
+      recent = recent.filter((it) => it.path !== path)
+      persistRecent()
+    }
+    readText = (file) => {
+      if (typeof file.content === 'string') return file.content
+      if (file.content && typeof file.content.text === 'function') return file.content.text()
+      throw new Error('notes: unsupported text content')
+    }
+    openDocument = async (path) => {
+      if (!String(path || '').trim()) throw new Error('notes_open: path required')
+      const file = await $mod.$fs.readFile(String(path))
+      const content = await readText(file)
+      current = file.path
+      text = content
+      savedText = content
+      addRecent(current)
       return current
     }
-
-    save = async (p) => {
-      const path = p ? norm(p) : current
-      if (!path) throw new Error('no target path: open a file or use save as')
-      await $mod.$fs.writeFile(path, text)
-      current = path
-      await refresh()
-      return current
+    openFromUI = async (path) => {
+      try { if (await confirmDiscard()) await openDocument(path) } catch (error) { report(error) }
     }
-
-    saveAs = async () => {
-      const t = await $mod.$fs.pickSavePath({ name: current ? basename(current) : '未命名.md', ext: 'md', start: dir })
-      if (!t) return null
-      await save(t.path)
-      return t.path
-    }
-
     openPicker = async () => {
-      const pick = await $mod.$fs.pickFiles({ accept: ['.md', '.txt'], start: dir })
-      if (!pick) return null
-      await openFile(pick.path)
-      return pick.path
+      try {
+        const picked = await $mod.$fs.pickFiles({accept: ['.md', '.txt'], multiple: false, start: homeStart || undefined})
+        if (picked && await confirmDiscard()) await openDocument(picked.path)
+      } catch (error) { report(error) }
+    }
+    writeDocument = async (path) => {
+      const target = String(path || '').trim()
+      if (!target) throw new Error('notes_save: no target path')
+      const written = await $mod.$fs.writeFile(target, text)
+      current = written.path
+      savedText = text
+      addRecent(current)
+      return current
+    }
+    saveDocument = async (path) => writeDocument(path || current)
+    save = async () => {
+      try { await saveDocument() } catch (error) { report(error) }
+    }
+    saveAs = async () => {
+      try {
+        const target = await $mod.$fs.pickSavePath({
+          name: current ? basename(current) : $t('notes.untitled'),
+          ext: '.md',
+          accept: ['.md'],
+          start: current ? parentOf(current) : (homeStart || undefined),
+        })
+        if (target) await saveDocument(target.path)
+      } catch (error) { report(error) }
+    }
+    createDocument = async (path) => {
+      const target = String(path || '').trim()
+      if (!target) throw new Error('notes_new: path required')
+      await $mod.$fs.writeFile(target, '')
+      text = ''
+      savedText = ''
+      return await openDocument(target)
+    }
+    newPicker = async () => {
+      try {
+        const target = await $mod.$fs.pickSavePath({name: $t('notes.untitled'), ext: '.md', accept: ['.md'], start: homeStart || undefined})
+        if (target && await confirmDiscard()) await createDocument(target.path)
+      } catch (error) { report(error) }
+    }
+    closeDocument = () => {
+      current = ''
+      text = ''
+      savedText = ''
+    }
+    close = async () => {
+      if (await confirmDiscard()) closeDocument()
     }
 
-    newNote = async (name) => {
-      const raw = name || ('新笔记-' + new Date().toTimeString().slice(0, 8).replace(/:/g, ''))
-      const nm = String(raw).replace(/[\\/]/g, '')
-      const path = dir.replace(/\/+$/, '') + '/' + (nm.endsWith('.md') ? nm : nm + '.md')
-      await $mod.$fs.writeFile(path, '')
-      await refresh()
-      await openFile(path)
-      return path
-    }
-
-    setDir = async (d) => {
-      dir = norm(d)
-      await ensureDir()
-      await refresh()
-      return dir
-    }
-
-    init = async () => {
-      const home = await $mod.$fs.home('/cloud')
-      dir = home + '/notes'
-      await ensureDir()
-      await refresh()
-      ready = true
-    }
-
-    // ===== pageDesc：窗口指令 =====
     pageDesc = {
-      desc: '笔记（文件驱动示例）：浏览/编辑 .md 文件',
+      desc: $t('notes.page_desc'),
       commands: [
         {
-          name: 'notes_status', desc: '页面状态', help: 'win(id).notes_status()；返回 {ok, ready, dir, current, files}',
-          handler: () => ({ ok: true, ready: ready, dir: dir, current: current, files: files.length }),
+          name: 'notes_status', desc: $t('notes.status_desc'), help: $t('notes.status_help'),
+          handler: () => ({ok: true, ready: ready, current: current, dirty: dirty(), recent: recent.length}),
         },
         {
-          name: 'notes_list', desc: '列出目录文件', help: 'win(id).notes_list({dir?})；传 dir 时先切换目录',
-          handler: async (data) => {
-            if (data?.dir) await setDir(data.dir)
-            await refresh()
-            return { ok: true, dir: dir, files: files.map((f) => f.name) }
-          },
+          name: 'notes_recent', desc: $t('notes.recent_desc'), help: $t('notes.recent_help'),
+          handler: () => ({ok: true, items: recent.map((it) => ({...it}))}),
         },
         {
-          name: 'notes_open', desc: '打开文件到编辑区', help: 'win(id).notes_open({path})；path 可为 /cloud/u/...、/u/... 或目录内文件名',
-          handler: async (data) => {
-            if (!data?.path) throw new Error('notes_open: path required')
-            await openFile(data.path)
-            return { ok: true, path: current }
-          },
+          name: 'notes_open', desc: $t('notes.open_desc'), help: $t('notes.open_help'),
+          handler: async (data) => ({ok: true, path: await openDocument(data?.path || data?.url)}),
         },
         {
-          name: 'notes_save', desc: '保存编辑区内容', help: 'win(id).notes_save({path?})；缺省保存到当前文件',
-          handler: async (data) => {
-            if (!current && !data?.path) throw new Error('notes_save: no current file; path required')
-            await save(data?.path)
-            return { ok: true, path: current }
-          },
+          name: 'notes_new', desc: $t('notes.new_desc'), help: $t('notes.new_help'),
+          handler: async (data) => ({ok: true, path: await createDocument(data?.path)}),
         },
         {
-          name: 'notes_new', desc: '新建空笔记并打开', help: 'win(id).notes_new({name?})；自动补 .md',
-          handler: async (data) => {
-            await newNote(data?.name)
-            return { ok: true, path: current }
-          },
+          name: 'notes_save', desc: $t('notes.save_desc'), help: $t('notes.save_help'),
+          handler: async (data) => ({ok: true, path: await saveDocument(data?.path)}),
         },
         {
-          name: 'notes_set_dir', desc: '切换工作目录', help: 'win(id).notes_set_dir({dir})',
-          handler: async (data) => {
-            if (!data?.dir) throw new Error('notes_set_dir: dir required')
-            await setDir(data.dir)
-            return { ok: true, dir: dir }
-          },
+          name: 'notes_close', desc: $t('notes.close_desc'), help: $t('notes.close_help'),
+          handler: () => { closeDocument(); return {ok: true} },
         },
       ],
     }
-  </script>
 
-  <script>
-    // 挂载完成：初始化默认目录并列出文件
-    init()
+    mount = async () => {
+      homeStart = await $mod.$fs.home('/cloud')
+      loadRecent()
+      ready = true
+    }
   </script>
+  <script>mount().catch(report)</script>
 </body>
 </html>

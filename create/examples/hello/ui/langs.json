@@ -1,0 +1,26 @@
+{
+  "zh-CN": {
+    "hello.greeting": "Hello, skill!",
+    "hello.inc_desc": "增加计数",
+    "hello.inc_help": "win(id).hello_inc({by})；by 缺省 1",
+    "hello.page_desc": "Hello 计数器示例页面",
+    "hello.reset": "归零",
+    "hello.reset_desc": "计数归零",
+    "hello.reset_help": "win(id).hello_reset()；返回 {ok, count}",
+    "hello.status_desc": "读取计数状态",
+    "hello.status_help": "win(id).hello_status()；返回 {ok, count}",
+    "hello.title": "Hello 示例"
+  },
+  "en-US": {
+    "hello.greeting": "Hello, skill!",
+    "hello.inc_desc": "Increment the counter",
+    "hello.inc_help": "win(id).hello_inc({by}); by defaults to 1",
+    "hello.page_desc": "Hello counter example",
+    "hello.reset": "Reset",
+    "hello.reset_desc": "Reset the counter",
+    "hello.reset_help": "win(id).hello_reset(); returns {ok, count}",
+    "hello.status_desc": "Read the counter",
+    "hello.status_help": "win(id).hello_status(); returns {ok, count}",
+    "hello.title": "Hello Example"
+  }
+}

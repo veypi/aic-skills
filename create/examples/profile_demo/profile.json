@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "base": "default",
+  "base": "",
   "registry": {
     "components": {},
     "openers": [],
@@ -8,7 +8,7 @@
       { "match": "/ai/box.html", "url": "/ai/box.html" }
     ],
     "slots": [
-      { "component": "/ai/msg/tools/exec.html", "slot": "actions", "url": "/fs/cloud/u/admin/slot.html", "mode": "override" }
+      { "component": "/ai/msg/tools/exec.html", "slot": "actions", "url": "/fs/cloud/u/{uid}/slot.html", "mode": "override" }
     ]
   },
   "layout": {

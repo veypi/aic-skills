@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "base": "default",
+  "base": "",
   "registry": {
     "aliases": [
       { "match": "/ai/box.html", "url": "/ai/box.html" }

@@ -10,7 +10,7 @@
 | `components.json` | `components["os.dock"]` 保存示例；第一阶段不自动绑定 |
 | `openers.json` | 有序打开规则表示例（数组顺序 = 优先级，第一个命中生效；合并进 `registry.openers`） |
 
-使用 slot 模板前，先把纯结构片段写到 `/u/{uid}/slot.html`，并把 JSON 里的 `admin` 换成实际 uid；slot URL 保持 `/fs/cloud/u/{uid}/slot.html` 形态，不能写裸 `/u/...`。
+使用 slot 模板前，先把纯结构片段写到 `/u/{uid}/slot.html`，并把 JSON 里的 `{uid}` 换成实际 uid；slot URL 保持 `/fs/cloud/u/{uid}/slot.html` 形态，不能写裸 `/u/...`。
 
 写好后让 AI 执行（页面上下文）：
 
