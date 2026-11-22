@@ -16,7 +16,7 @@ ivec.ai 官方**技能内容仓**。技能 = `SKILL.md` + 可选包根 `manifest
 | `create` | 1.0.17 | 手册 + 模板 + 介绍页：ivec 扩展作者手册（云端/界面/设备三端）与给人看的扩展能力介绍页 |
 | `design` | 0.1.2 | 说明 + 实样 + 工具：对话式 UI/UX 设计、原始 Prompt、主题 Token 与证据化评审 |
 | `office_studio` | 1.0.8 | 说明 + UI：Office 文档工作台 |
-| `drawio` | 1.0.5 | 说明 + UI：DrawIO 绘图工作台 |
+| `drawio` | 1.1.0 | 说明 + UI：DrawIO 绘图台（首页 + 工作台，.drawio 文件 opener） |
 | `ppt_studio` | 1.0.8 | 说明 + UI：PPT 工坊 |
 | `video_studio` | 1.1.11 | 说明 + UI：视频工坊 |
 | `play_with_ai` | 1.0.7 | 说明 + UI：与 AI 对弈的多游戏台（五子棋 / 象棋） |

@@ -1,6 +1,6 @@
 ---
 name: drawio
-version: 1.0.5
+version: 1.1.0
 nickname: DrawIO 绘图台
 description: 浏览器内 drawio 图表绘制与编辑工作台：形状/连线/样式编辑、.drawio 文件读写（统一文件视图）、PNG/SVG 导出；AI 可直接编写 .drawio XML 并用页面指令打开编辑
 keywords: [drawio, 绘图, 画图, 图表, 流程图, 架构图, 思维导图, uml, erd, diagram]
@@ -12,9 +12,19 @@ icon: fa-solid fa-diagram-project
 ## 是什么
 
 零后端的浏览器绘图工作台：drawio 文件格式（`.drawio` XML）双向兼容，离线可用（内核为
-maxgraph——drawio 上游 mxGraph 的官方现代版）。文件经**统一 $fs 文件视图**读写
+maxgraph——drawio 上游 mxGraph 的官方现代版）。文件经**统一 `$fs` 文件视图**读写
 （云端 UFS / 浏览器本地 / 主机三端），支持绘制、编辑、样式、撤销重做、缩放平移、
 网格吸附、导出（.drawio / PNG / SVG）。
+
+两个页面：
+
+| 页面 | 地址 | 作用 |
+| --- | --- | --- |
+| 首页 | `/skills/cloud/drawio` | 打开 / 新建 .drawio、最近打开记录、内置示例、进入工作台 |
+| 工作台 | `/skills/cloud/drawio/studio` | 形状面板 + 画布 + 属性面板，编辑与导出 |
+
+**`.drawio` 已绑定 opener**：文件管理器里点 `.drawio` 会直接打开工作台并载入该图
+（平台按 `manifest.json` 的 `ui.openers` 匹配扩展名，页面侧由 `open` 指令接收路径）。
 
 能力边界（v1）：
 
@@ -27,47 +37,66 @@ maxgraph——drawio 上游 mxGraph 的官方现代版）。文件经**统一 $f
 - 用户要「画个图」（流程图 / 架构图 / 思维导图 / 网络图 / ER / 时序图…）→ **你直接写
   `.drawio` XML 文件**，再 `drawio_open` 打开展示给用户
 - 用户给了现成 `.drawio` 文件要看/改 → `drawio_open`；或用户改完后你 fs 读同一文件
-- 用户想自己画 → 把页面打开给他
+- 用户想自己画 → 把工作台打开给他
+
+**不适用**：需要 drawio 桌面版的全套 stencil 图标、多页同时编辑、实时协同、或图表转代码时不要用本包。
 
 ## 操作方式（AI 标准流程）
 
-1. 打开页面：page exec 中 `const opened = await open({url: '/skills/cloud/{skill_id}'})`（`skill_id` 取自 skill 列表；`url_prefix` 同前缀，用于资源与 API）
+1. 打开工作台：page exec 中 `const opened = await open({url: '/skills/cloud/drawio/studio'})`
+   （`skill_id` 取自 skill 列表；`url_prefix` 同前缀，用于资源与 API）
 2. 探测指令：使用 `open` 返回的 `events` 查看 `drawio_*`；需要重新查看时 `return await commands()`
 3. 出图：fs 工具直接写 `.drawio` 文件（默认目录 `/u/{uid}/drawio/`；**先读
    `references/xml-authoring.md`**，本文末尾有快速骨架）
-4. 展示/刷新：`await win(opened.win_id).drawio_open({path: '<页面 $fs 路径>'})`——写完文件页面**不会自动感知**，必须调它
-   （用户手动改过文件的场景同理）。云端文件在 fs 工具里是 `/u/{uid}/...`，传给页面指令时改成 `/cloud/u/{uid}/...`
-5. 导出成图：`await win(opened.win_id).drawio_export({format: 'png', path: '<输出路径>'})`（format 也可为 svg）
+4. 展示/刷新：`await win(opened.win_id).drawio_open({path: '/fs/cloud/u/{uid}/drawio/xx.drawio'})`
+   ——写完文件页面**不会自动感知**，必须调它（用户手动改过文件的场景同理）
+5. 导出成图：`await win(opened.win_id).drawio_export({format: 'png', path: '/fs/cloud/u/{uid}/drawio/xx.png'})`
+   （format 也可为 svg）
 6. 页面是用户的编辑舞台：用户可随时改图并保存；你 fs 读文件即拿到最新内容
+
+### 路径形态
+
+- **对外引用一律 `/fs/...`**：`/fs/cloud/u/{uid}/...`、`/fs/page/...`、`/fs/{host_id}/...`
+- 页面内部用树路径（去掉 `/fs` 的形态）；**两种写法都能传给** `drawio_open` / `drawio_save` /
+  `drawio_export`
+- 指令返回值里的 `path` 一律是 `/fs/...` 形态，可直接贴给用户，或原样再喂回指令
+- fs 工具里的云端路径是 `/u/{uid}/...`，对应引用形态是 `/fs/cloud/u/{uid}/...`
 
 典型流程（用户说「画一个 XX 架构图」）：
 
 1. 读 `references/diagram-types.md` 选图形套路 + 本文速记规则
 2. fs 写 `/u/{uid}/drawio/xx-架构图.drawio`（JSON 无关；就是 XML 文本，2 空格缩进）
-3. `await win(opened.win_id).drawio_open({path: '/cloud/u/{uid}/drawio/xx-架构图.drawio'})` 打开给用户看
+3. `await win(opened.win_id).drawio_open({path: '/fs/cloud/u/{uid}/drawio/xx-架构图.drawio'})` 打开给用户看
 4. 一两句话总结；后续用户说「改成 YY」→ fs 读 → 改 → 写回 → `drawio_open` 刷新
 
 ## 指令表
 
-handler 接收 `(data, ctx)`，直接返回对象或字符串；失败抛出带原因的 `Error`。AI 经 `win(id).command(data)` 调用，参数是有名字段对象。`path` / `dir` 使用页面 `$fs` 完整树路径，不要直接照抄 fs 工具的云端物理路径。
+handler 接收 `(data, ctx)`，直接返回对象或字符串；失败抛出带原因的 `Error`。AI 经
+`win(id).command(data)` 调用，参数是有名字段对象。
 
 | 指令 | 说明 | 参数 | 返回 |
 | --- | --- | --- | --- |
+| `open` | 打开 `/fs` 路径的图（平台 opener 与首页跳转共用） | `{url, paths?}` | `{ok, path, name}` |
 | `drawio_status` | 页面与文档状态（**唯一未就绪也可调用**） | 无 | `{ok, ready, viewport:{w,h}, path, name, dirty, vertices, edges, scale, selection}` |
-| `drawio_list` | 列出目录下 `.drawio`/`.xml` 文件 | `{dir?}`（默认当前文档目录/云端默认目录） | `{ok, dir, items:[{name, path, dir, size, mod_time}]}` |
+| `drawio_list` | 列出目录下的 `.drawio`/`.xml` 文件 | `{dir?}`（默认当前文档目录/云端默认目录） | `{ok, dir, items:[{name, path, dir, size, mod_time}]}` |
 | `drawio_open` | 打开文件到画布（有未保存改动且已有路径时先自动保存） | `{path}` | `{ok, path, name}` |
 | `drawio_new` | 新建空白图（丢弃当前内容） | 无 | `{ok}` |
 | `drawio_save` | 保存当前图 | `{path?}`（新文档未保存过必填） | `{ok, path, bytes}` |
-| `drawio_export` | 导出 PNG/SVG **文件**（AI/自动化专用；页面按钮的导出为浏览器下载） | `{format: 'png' \| 'svg', path}` | `{ok, format, path}` |
+| `drawio_export` | 导出 PNG/SVG **文件**（AI/自动化专用） | `{format: 'png' \| 'svg', path}` | `{ok, format, path}` |
 | `drawio_get_xml` | 当前图 XML 全文 | 无 | 直接返回 mxfile XML 字符串 |
 | `drawio_fit` | 视图适应窗口 | 无 | `{ok}` |
+| `drawio_home_status` | 首页最近打开记录（在首页页调用） | 无 | `{ok, recent:[{path, name, time}]}` |
 
 ### 页面交互（人类操作，了解即可）
 
-形状面板点击/拖拽放置 → 拖动连接点拉线 → 双击形状改文本 → 右侧属性面板调样式；
+首页：**打开**（`$fs.pickFiles`）、**新建**（`$fs.pickSavePath` 选定目标后进工作台）、
+最近打开（点条目直接进工作台）、内置示例、进入工作台。
+
+工作台：形状面板点击/拖拽放置 → 拖动连接点拉线 → 双击形状改文本 → 右侧属性面板调样式；
 右键拖动平移、滚轮缩放；Ctrl/Cmd+S 保存、Z 撤销、Shift+Z 重做、A 全选、C/X/V
-复制剪切粘贴、Delete 删除。顶部按钮：**打开 / 另存为走平台文件选择器**（`$fs.pickFiles` /
-`$fs.pickSavePath`，与 /fs 管理器同一棵三端树），**导出 PNG/SVG 为浏览器下载**（不写入 $fs）。
+复制剪切粘贴、Delete 删除。顶部按钮：**打开 / 另存为走平台文件选择器**
+（`$fs.pickFiles` / `$fs.pickSavePath`，与 /fs 管理器同一棵三端树），**导出 PNG/SVG 也写入
+`$fs`**（先选目标位置，再落盘），**首页**回到首页页。
 
 **响应式**：窗口宽度变化自适应（`@container` 查询）。工具栏按钮按需自动换行；窗口较窄
 （≤860px）时形状/属性面板收为左右抽屉，由工具栏右侧的两个图标按钮开合（画布占满全宽）；
@@ -77,6 +106,8 @@ handler 接收 `(data, ctx)`，直接返回对象或字符串；失败抛出带�
 
 - **位置**：默认目录 `/u/{uid}/drawio/`（约定，非强制——页面文件对话框支持统一的
   `/cloud`、`/page`、`/{host_id}` 三端路径）；文件名用中文/英文均可，建议语义化
+- **最近打开**：页面把最近打开的路径记在浏览器本地（仅历史索引，不是文件清单；
+  移除记录不会删除文件）
 - **格式**：`<mxfile>` 包 `<mxGraphModel>`（未压缩）；读取压缩文件
   （`compressed="true"`，raw-deflate/zlib + base64）没有问题；导出默认不压缩
 - **写出规范**（必读）：`references/xml-authoring.md`。速记：
@@ -116,8 +147,9 @@ handler 接收 `(data, ctx)`，直接返回对象或字符串；失败抛出带�
 
 - 页面指令仅在页面打开时就绪；`drawio_status` 的 `ready:false` 表示尚未就绪（先 `open`）
 - 写完/改完文件后必须 `drawio_open` 让画布刷新
-- 用户正在画布上编辑时（未保存），`drawio_new` 会丢弃其改动（UI 侧有确认，指令侧直接执行）——
+- 用户正在画布上编辑时（未保存），`drawio_new` 会丢弃其改动（UI 侧会先确认，指令侧直接执行）——
   尊重用户的未保存改动，避免在用户编辑时强行重载
+- 页面通知与确认统一走平台 `$message`，页面不自造 toast
 
 ## 给用户演示（引导脚本）
 
@@ -126,7 +158,7 @@ handler 接收 `(data, ctx)`，直接返回对象或字符串；失败抛出带�
 
 ```js
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const demo = (await open({url: '/skills/cloud/drawio'})).win_id   // 已开则复用，必须取 win_id
+const demo = (await open({url: '/skills/cloud/drawio/studio'})).win_id   // 已开则复用，必须取 win_id
 // 窄窗口下形状库 / 属性面板是抽屉，默认关闭；宽窗口下抽屉按钮不可见（click 报错，忽略）
 const toggle = async (index) => {
   try { await click({win_id: demo, selector: '.panel-toggles button', index}); await sleep(250) } catch (_) {}

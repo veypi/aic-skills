@@ -315,6 +315,7 @@ export function createEditor(container, opts = {}) {
     }
     doc = freshDoc()
     doc.name = name || ''
+    dirty = false
     afterRootSwap()
   }
 

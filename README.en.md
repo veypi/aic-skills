@@ -19,7 +19,7 @@ binaries shipped with the release.
 | `create` | 1.0.17 | Guide + templates + intro page: the ivec extension authoring manual (cloud / page / host) and a human-facing capability page |
 | `design` | 0.1.2 | Guide + live examples + tools: conversational UI/UX design, original prompts, theme tokens and evidence-based review |
 | `office_studio` | 1.0.8 | Prose + UI: office document workspace |
-| `drawio` | 1.0.5 | Prose + UI: DrawIO diagram workspace |
+| `drawio` | 1.1.0 | Prose + UI: DrawIO diagram desk (home + workbench, .drawio file opener) |
 | `ppt_studio` | 1.0.8 | Prose + UI: slide studio |
 | `video_studio` | 1.1.11 | Prose + UI: video studio |
 | `play_with_ai` | 1.0.7 | Prose + UI: multi-game table for playing against AI (gomoku / xiangqi) |
