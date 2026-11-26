@@ -409,6 +409,21 @@
     flex-direction: column;
   }
 
+  /* ---- 无文档时的空态（不留在空白画布上） ---- */
+  .doc-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    color: var(--text-color-secondary);
+    background: var(--bg-color);
+  }
+  .doc-empty p { margin: 0; }
+  .doc-empty-actions { display: flex; gap: 8px; }
+
   /* ---- 右侧切换式侧栏（AI 助手 / 属性 双 tab） ---- */
   .side-pane {
     position: absolute;
@@ -537,7 +552,7 @@
     <div class="brand">PPT Studio</div>
     <div class="doc-meta">
       <span class="doc-title"><span class="kind-chip" v-if="cur_kind === 'case'">{{ $t('badge.case') }}</span>{{ title
-        || $t('loading') }}</span>
+        || $t('noFile') }}</span>
       <span class="doc-sub">{{ cur_kind === 'case' ? 'cases/' + cur_case : (cur_path || $t('noFile')) }}</span>
     </div>
     <div class="spacer"></div>
@@ -583,25 +598,7 @@
       </div>
     </div>
     <div class="fpop-wrap">
-      <button class="btn" @click.stop="toggleFiles">📁 {{ $t('btn.files') }}</button>
-      <div class="fpop" v-if="show_files">
-        <div class="fhead">
-          <h4>{{ $t('files.title') }}</h4>
-          <button @click="refreshFiles">{{ $t('refresh') }}</button>
-        </div>
-        <div class="flist">
-          <div class="fempty" v-if="files_loading">{{ $t('scanning') }}</div>
-          <div class="fempty" v-else-if="!sess_files.length">{{ $t('files.empty') }}</div>
-          <template v-else>
-            <div v-for="f in sess_files" class="fitem"
-              :class="{ cur: cur_kind === 'session' && f.path === cur_path }" @click="pickFile(f.path)">
-              <span class="fname">{{ f.path }}</span>
-              <span class="fmeta">{{ fmtSize(f.size) }} · {{ fmtAgo(f.mod_time) }}</span>
-              <button class="fdel" :title="$t('files.delTitle')" @click.stop="delFile(f.path)">✕</button>
-            </div>
-          </template>
-        </div>
-      </div>
+      <button class="btn" @click.stop="openFileUI">📂 {{ $t('btn.open') }}</button>
     </div>
     <button class="btn" v-if="cur_kind === 'case'" @click="saveCaseUI" :disabled="!stage_ready">{{
       $t('btn.saveCase') }}</button>
@@ -626,6 +623,15 @@
           <button @click="zoomIn" :title="'Ctrl+'">＋</button>
         </span>
       </div>
+      <!-- 没有打开任何文档时的空态：给真实入口，不停在空白画布 -->
+      <div class="doc-empty" v-if="!cur_path && stage_ready">
+        <p>{{ $t('empty.title') }}</p>
+        <div class="doc-empty-actions">
+          <button class="btn primary" @click="openFileUI()">{{ $t('btn.open') }}</button>
+          <button class="btn" @click="newDeckUI()">{{ $t('btn.new') }}</button>
+          <button class="btn" @click="pickCase(default_case)">{{ $t('btn.cases') }}</button>
+        </div>
+      </div>
     </div>
     <aside class="side-pane" v-if="showProps && mode === 'edit'">
       <div class="side-body">
@@ -635,6 +641,8 @@
   </div>
 </body>
 <script setup>
+  import {createSaveQueue} from './savequeue.js'
+
   // ---- 界面状态 ----
   title = ''
   cur_path = ''          // 会话文件：相对会话根（如 会议纪要/会议纪要.json）；样例：相对 cases/
@@ -664,15 +672,12 @@
   showFooter = false
 
   // ---- 私有 ----
-  let saveTimer = null
-  let pendingDoc = null
-  let saveChain = Promise.resolve()
   let suppressSave = false
   let forking = false
 
-  // 本地文件根 /ppt/（页面本地存储，AI 侧经 fs 工具 _host=page 读写同一路径）
-  const sessRoot = () => '/ppt/'
-  const globalPath = (rel) => '/ppt/' + rel
+  // 新建文档的默认目录（$fs 树路径）；已打开的文档可以是任意 $fs 位置。
+  const sessRoot = () => '/page/ppt/'
+  const globalPath = (rel) => sessRoot() + rel
   const lastKey = () => 'ppt_last_open'
   const caseJsonUrl = (id) => 'cases/' + id + '/index.json'        // 新约定：index.json + slides/ 拆分
   const caseJsonUrlLegacy = (id) => 'cases/' + id + '/' + id + '.json'  // 兼容旧的单文件样例
@@ -683,12 +688,12 @@
   // 父目录自动创建。原 $mod.$page_fs 已并入 $fs，v0.14.5 起不再单独存在）
   const fsPut = async (path, blob) => {
     if (!$mod.$fs) throw new Error($t('err.noFsPut'))
-    return await $mod.$fs.writeFile('/page' + path, blob)
+    return await $mod.$fs.writeFile(path, blob)   // path 已是 $fs 树路径
   }
   // 删除文件/目录：统一走 $mod.$fs.remove（树路径 '/page' 前缀；rm 递归语义对齐旧 $page_fs.rm）
   const fsRm = async (path) => {
     if (!$mod.$fs) throw new Error($t('err.noFsRm'))
-    return await $mod.$fs.remove('/page' + path)
+    return await $mod.$fs.remove(path)
   }
 
   // ---- 显示辅助 ----
@@ -741,7 +746,7 @@
   const fsUrl = async (rel) => {
     if (imgUrls.has(rel)) return imgUrls.get(rel)
     try {
-      const r = await $mod.$fs.readFile('/page' + sessRoot() + rel)
+      const r = await $mod.$fs.readFile(String(rel || ''))
       const blob = r.content instanceof Blob ? r.content : new Blob([r.content], {type: r.mime || 'image/png'})
       const url = URL.createObjectURL(blob)
       imgUrls.set(rel, url)
@@ -861,7 +866,7 @@
     put: async (file) => {
       if (cur_kind !== 'session' || !cur_path) throw new Error($t('img.caseReadonly'))
       const rel = deckDir() + 'image/' + imgName(extOf(file))
-      await fsPut(sessRoot() + rel, file)
+      await fsPut(rel, file)
       const url = URL.createObjectURL(file)
       imgUrls.set(rel, url)
       urlToRel.set(url, rel)
@@ -873,50 +878,25 @@
       if (rel.indexOf('/image/') < 0) return // 安全：仅删除 image 目录内的文件
       imgUrls.delete(rel)
       urlToRel.delete(url)
-      try {await fsRm(sessRoot() + rel)} catch (e) {console.warn('[PPT] 删除图片文件失败:', rel, (e && e.message) || e)}
+      try {await fsRm(rel)} catch (e) {console.warn('[PPT] 删除图片文件失败:', rel, (e && e.message) || e)}
     }
   }
 
-  // ---- 会话文件读写（$mod.$fs 树路径 '/page' 前缀；OPFS 本地存储） ----
-  const readDir = async (dir) => {
-    try {
-      return await $mod.$fs.list('/page' + dir)    // 目录 → {ok, dir:true, items}；不存在 → throw → null
-    } catch (_) { return null }
-  }
-  // 递归列出会话中的 .json 文件（跳过无权限目录，按修改时间倒序）
-  const walkJson = async () => {
-    const out = []
-    if (!$mod.$fs) return out
-    const walk = async (dir, prefix, depth) => {
-      if (depth > 3) return
-      let node
-      try {node = await readDir(dir)} catch (e) {return }
-      if (!node || !node.dir || !Array.isArray(node.items)) return
-      for (const it of node.items) {
-        const rel = prefix ? prefix + '/' + it.name : it.name
-        if (it.dir) {
-          if (it.name !== 'msgs' && it.name !== 'image' && it.name !== 'slides') await walk(dir + it.name + '/', rel, depth + 1)
-        } else if (/\.json$/i.test(it.name)) {
-          // OPFS 项 mtime 为毫秒（File.lastModified）——对内/对外契约 mod_time 为秒
-          out.push({path: rel, size: it.size || 0, mod_time: it.mtime ? Math.floor(it.mtime / 1000) : 0})
-        }
-      }
-    }
-    await walk(sessRoot(), '', 1)
-    out.sort((a, b) => b.mod_time - a.mod_time)
-    return out
-  }
-  // $fs.readFile 读取会话文件文本（不存在直接 throw；content string|Blob）
-  const readSessionText = async (rel) => {
-    const r = await $mod.$fs.readFile('/page' + sessRoot() + rel)
+  // ---- 会话文件读写（$fs 树路径：/page/...、/cloud/...、/{host_id}/... 同构） ----
+  // $fs.readFile 读取文本（不存在直接 throw；content string|Blob）
+  const readSessionText = async (path) => {
+    const r = await $mod.$fs.readFile(String(path || ''))
+    if (r && r.ok === false) throw new Error(r.message || '读取失败')
     return typeof r.content === 'string' ? r.content : await r.content.text()
   }
   // 保存：还原相对引用后写 JSON。拆分结构（slides 含字符串引用）按引用逐页写回，
   // index.json 保持引用数组；编辑器新增/复制的页自动分配 slides/slide_N.json；不再被引用的旧分页文件同步清理
-  const writeDeckFile = async (rel, doc) => {
+  const writeDeckFile = async (rel, doc, opts = {}) => {
+    const splitRefs = opts.refs || cur_refs
+    const isSplit = opts.split === undefined ? cur_split : opts.split
     const out = unresolveDocAssets(doc, rel)
     delete out.collab
-    if (!cur_split) {
+    if (!isSplit) {
       const text = JSON.stringify(out, null, 2)
       if (text !== saved_index_snap[rel]) {
         await fsPut(sessRoot() + rel, new Blob([text], {type: 'application/json'}))
@@ -939,7 +919,7 @@
         continue
       }
       // 同 id 被复制出多份时不写引用（避免互相覆盖），该页内联
-      let ref = s && s.id && idCount[s.id] === 1 ? cur_refs[s.id] : null
+      let ref = s && s.id && idCount[s.id] === 1 ? splitRefs[s.id] : null
       if (ref && used.has(ref)) ref = null
       if (!ref) ref = 'slides/slide_' + (i + 1) + '.json'
       if (used.has(ref)) {refs.push(s); continue}
@@ -954,7 +934,7 @@
       refs.push(ref)
     }
     out.slides = refs
-    cur_refs = nextRefs
+    if (!opts.refs) cur_refs = nextRefs
     const indexText = JSON.stringify(out, null, 2)
     const indexChanged = indexText !== saved_index_snap[rel]
     if (indexChanged) {
@@ -994,39 +974,28 @@
     } catch (e) { }
   }
 
-  // ---- 保存链：串行化所有写入，防止慢请求乱序覆盖 ----
-  const enqueueSave = (doc) => {
-    saveChain = saveChain.then(() => persist(doc)).catch((e) => {
+  // ---- 保存链：任务在入队瞬间冻结（内容 + 目标路径 + 引用表），写入严格串行 ----
+  // A→B 串写防线：冻结后的任务绝不回读全局当前状态；切换文档前必须 await flushSave()。
+  const saveQueue = createSaveQueue({
+    delay: 1200,
+    write: async (snap) => {
+      if (!snap || !snap.path || snap.kind !== 'session') return
+      await writeDeckFile(snap.path, snap.doc, {refs: snap.refs, split: snap.split})
+      save_state = $t('state.autoSaved')
+    },
+    onError: (e) => {
       save_state = $t('state.saveFailed')
       console.warn('[PPT] 保存失败:', (e && e.message) || e)
-    })
-  }
-  const persist = async (doc) => {
-    if (!cur_path || cur_kind !== 'session') return
-    await writeDeckFile(cur_path, doc)
-    save_state = $t('state.autoSaved')
-  }
+    },
+  })
   const scheduleSave = (doc) => {
     if (suppressSave || cur_kind !== 'session' || !cur_path) return
-    pendingDoc = doc
+    saveQueue.schedule({doc, path: cur_path, kind: cur_kind, refs: {...cur_refs}, split: cur_split})
     save_state = $t('state.saving')
-    if (saveTimer) clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => {
-      saveTimer = null
-      const d = pendingDoc
-      pendingDoc = null
-      if (d) enqueueSave(d)
-    }, 1200)
   }
-  // 切换文档前，把挂起的编辑立即落盘
-  flushSave = () => {
-    if (saveTimer) {
-      clearTimeout(saveTimer)
-      saveTimer = null
-      const d = pendingDoc
-      pendingDoc = null
-      if (d && cur_kind === 'session' && cur_path) enqueueSave(d)
-    }
+  // 切换文档前，把挂起的编辑立即落盘并等待队列排空
+  flushSave = async () => {
+    await saveQueue.flush()
   }
 
   // ---- 舞台访问 ----
@@ -1038,7 +1007,7 @@
 
   // ---- 打开一个会话 deck 文件（成为当前文档） ----
   openDeck = async (rel) => {
-    flushSave()
+    await flushSave()
     const text = await readSessionText(rel)
     const doc = parseJson(text, $t('err.deckJson', {file: rel}))
     if (!doc || !Array.isArray(doc.slides) || !doc.slides.length) throw new Error($t('err.deckBad', {file: rel}))
@@ -1065,7 +1034,6 @@
   }
 
   pickFile = (rel) => {
-    show_files = false
     openDeck(rel).catch((e) => $message.error($t('msg.openFailed', {err: (e && e.message) || e})))
   }
 
@@ -1088,7 +1056,7 @@
 
   // 打开一个样例（只读模板：不自动保存，持久化用顶栏「存入会话」）
   openCase = async (id) => {
-    flushSave()
+    await flushSave()
     if (!cases.length) await loadCases()
     const c = cases.find((x) => x.id === id) || cases[0]
     if (!c) throw new Error($t('err.noCases'))
@@ -1132,26 +1100,27 @@
   }
 
   // ---- 样例「存入会话」：显式操作（顶栏按钮 / save_ppt 事件）。样例本身绝不自动保存 ----
-  forkToSession = async (doc) => {
+  forkToSession = async (doc, opts = {}) => {
     if (forking) throw new Error($t('err.forking'))
     forking = true
     try {
       const c = cases.find((x) => x.id === cur_case) || {}
       const base = sanitizeName(c.title || cur_case || 'sample') || 'sample'
-      const files = await walkJson()
-      sess_files = files
-      const taken = new Set(files.map((f) => f.path))
-      let name = base, n = 1
-      while (taken.has(name + '/index.json')) {n++; name = base + '-' + n}
-      const rel = name + '/index.json'
+      // UI 入口让用户选位置；AI 指令用默认目录（不弹模态框）。
+      let rel = ''
+      if (opts.pick) {
+        const picked = await $mod.$fs.pickSavePath({name: base + '.json', ext: '.json'})
+        if (!picked) return ''
+        rel = String(picked.path || '').replace(/\.json$/i, '') + '/index.json'
+      } else {
+        rel = sessRoot() + base + '/index.json'
+      }
       cur_kind = 'session'
       cur_case = ''
       cur_path = rel
       cur_refs = {}
       cur_split = true
-      await new Promise((res, rej) => {
-        saveChain = saveChain.then(() => writeDeckFile(rel, doc)).then(res, rej)
-      })
+      await saveQueue.enqueue({doc, path: rel, kind: 'session', refs: {}, split: true})
       try {localStorage.setItem(lastKey(), rel)} catch (e) { }
       return rel
     } finally {
@@ -1159,86 +1128,76 @@
     }
   }
 
-  // ---- 首次加载：上次打开的本地文件 → 本地 PPT → 默认样例 ----
+  // ---- 首次加载：路由指定文档 → 上次打开的文档 → 第一个样例 ----
+  // 页面永远不停在空白态：都没有时才会落到空态提示。
+  let lastRouteUrl = ''
+  applyRoute = async () => {
+    if (!stage_ready) return
+    const url = fsTree(($router && $router.query && $router.query.url) || '')
+    if (!url || url === lastRouteUrl) return
+    lastRouteUrl = url
+    try {
+      await openDeck(url)
+    } catch (e) {
+      if (lastRouteUrl === url) lastRouteUrl = '' // 失败清 key：重新进入同 url 允许重试
+      $message.error($t('msg.openFailed', {err: (e && e.message) || e}))
+    }
+  }
   loadInitial = async () => {
     if (!stage_ready) return
-    save_state = $t('state.scanningCases')
     await loadCases()
-    let opened = false
-    try {
-      const files = await walkJson()
-      sess_files = files
-      const taken = new Set(files.map((f) => f.path))
-      const last = localStorage.getItem(lastKey()) || ''
-      const cands = []
-      if (last && taken.has(last)) cands.push(last)
-      files.slice(0, 3).forEach((f) => {if (cands.indexOf(f.path) < 0) cands.push(f.path)})
-      for (const p of cands) {
-        try {await openDeck(p); opened = true; break}
-        catch (e) {console.warn('[PPT] 跳过非 PPT 文件:', p, (e && e.message) || e)}
+    const url = fsTree(($router && $router.query && $router.query.url) || '')
+    if (url) {
+      lastRouteUrl = url
+      try {
+        await openDeck(url)
+        return
+      } catch (e) {
+        $message.error($t('msg.openFailed', {err: (e && e.message) || e}))
       }
-    } catch (e) {
-      console.warn('[PPT] 本地文件扫描失败:', (e && e.message) || e)
     }
-    if (!opened && cases.length) {
-      try {await openCase(default_case); opened = true}
-      catch (e) {console.warn('[PPT] 默认样例加载失败:', (e && e.message) || e)}
+    // 上次打开的文档（localStorage 只记路径，不扫描目录）
+    const last = (() => { try { return localStorage.getItem(lastKey()) || '' } catch (e) { return '' } })()
+    if (last) {
+      try {
+        await openDeck(last)
+        return
+      } catch (e) { /* 路径失效：回落到样例 */ }
     }
-    if (!opened) save_state = $t('state.readyNoFile')
+    // 都没有 → 第一个样例（只读模板，持久化用顶栏「存入本地」）
+    if (cases.length) {
+      try {
+        await openCase(default_case || cases[0].id)
+        return
+      } catch (e) { /* 样例不可用：落到空态 */ }
+    }
+    save_state = $t('state.readyNoFile')
   }
 
-  // ---- 文件列表弹层 ----
-  toggleFiles = () => {
-    show_files = !show_files
-    show_cases = false
-    if (show_files) refreshFiles()
-  }
-  refreshFiles = async () => {
-    files_loading = true
-    try {sess_files = await walkJson()} catch (e) {sess_files = []}
-    files_loading = false
+  // ---- 文件列表弹层（改为平台文件选择器：应用内不再自建目录扫描/删除） ----
+  openFileUI = async () => {
+    try {
+      await flushSave()
+      const picked = await $mod.$fs.pickFiles({accept: ['.json'], multiple: false})
+      if (!picked) return
+      await openDeck(fsTree(picked.path))
+    } catch (e) {
+      $message.error($t('msg.openFailed', {err: (e && e.message) || e}))
+    }
   }
 
   // ---- 删除会话文件（删除其所在目录，含 json 与 image/ 图片） ----
   cancelPendingSave = () => {
-    if (saveTimer) {clearTimeout(saveTimer); saveTimer = null}
-    pendingDoc = null
+    saveQueue.cancel()
   }
-  // 删除当前文档后兜底：打开另一个会话文件，否则回落默认样例
+  // 兜底：没有当前文档时回到样例（文件管理交给平台，不自建目录扫描）
   openSomething = async () => {
-    let files = []
-    try {files = await walkJson()} catch (e) {files = []}
-    sess_files = files
-    for (const f of files) {
-      try {await openDeck(f.path); return } catch (e) { }
-    }
     if (cases.length) {
       try {await openCase(default_case); return } catch (e) { }
     }
     save_state = $t('state.readyNoFile')
   }
-  // rel 形如 会议纪要/会议纪要.json → 删除目录 会议纪要/
-  delFile = (rel) => {
-    const i = rel.lastIndexOf('/')
-    const dir = i >= 0 ? rel.slice(0, i) : rel
-    if (!dir) return
-    $message.confirm($t('msg.deleteConfirm', {dir: dir})).then(() => {
-      const wasCurrent = cur_kind === 'session' && !!cur_path && cur_path.indexOf(dir + '/') === 0
-      fsRm(sessRoot() + dir + '/').then(async () => {
-        $message.success($t('msg.deleted', {dir: dir}))
-        try {localStorage.removeItem(lastKey())} catch (e) { }
-        if (wasCurrent) {
-          cancelPendingSave()
-          cur_path = ''
-          cur_kind = ''
-          title = ''
-          await openSomething()
-        } else {
-          refreshFiles()
-        }
-      }).catch((e) => $message.error($t('msg.deleteFailed', {err: (e && e.message) || e})))
-    }).catch(() => { })
-  }
+  // 删除当前文档的能力交给平台文件管理器：应用内不再提供目录删除。
 
   // ---- 新建 deck ----
   sanitizeName = (s) => String(s || '')
@@ -1248,28 +1207,35 @@
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 60)
-  newDeck = async (name, deckTitle) => {
-    const n = sanitizeName(name) || 'untitled'
-    const rel = n + '/index.json'
+  newDeck = async (path, deckTitle) => {
+    const rel = String(path || '')
+    if (!rel) throw new Error($t('err.badPath'))
     const doc = stageApi().starterDoc()
     if (deckTitle) doc.title = String(deckTitle)
+    cur_kind = 'session'
     cur_refs = {}
     cur_split = true
-    await writeDeckFile(rel, doc)
+    await writeDeckFile(rel, doc, {refs: {}, split: true})
     await openDeck(rel)
     save_state = $t('state.created')
     return {path: globalPath(rel), title: doc.title, slide_count: doc.slides.length}
   }
-  newDeckUI = () => {
-    $message.prompt($t('msg.newPrompt'), $t('msg.newDefault')).then((v) => {
-      if (!v) return
-      newDeck(v, v).catch((e) => $message.error($t('msg.newFailed', {err: (e && e.message) || e})))
-    })
+  // 新建：先让用户在平台文件树里选位置，再落盘初始文档
+  newDeckUI = async () => {
+    try {
+      const picked = await $mod.$fs.pickSavePath({name: $t('msg.newDefault') + '.json', ext: '.json'})
+      if (!picked) return
+      const base = String(picked.path || '').replace(/\.json$/i, '')
+      const rel = base + '/index.json'
+      await newDeck(rel, base.split('/').pop() || '')
+    } catch (e) {
+      $message.error($t('msg.newFailed', {err: (e && e.message) || e}))
+    }
   }
 
   // ---- 立即保存（$pageExec ppt_save）；样例不自动保存，此显式调用将样例转为会话文件 ----
   saveNow = async () => {
-    flushSave()
+    await flushSave()
     if (cur_kind === 'case') {
       const rel = await forkToSession(stageApi().getDoc())
       save_state = $t('state.savedToSession')
@@ -1285,10 +1251,10 @@
   saveCaseUI = () => {
     if (cur_kind !== 'case') return
     save_state = $t('state.savingToSession')
-    forkToSession(stageApi().getDoc()).then((rel) => {
+    forkToSession(stageApi().getDoc(), {pick: true}).then((rel) => {
+      if (!rel) return
       save_state = $t('state.savedToSession')
       $message.success($t('msg.savedAsSession', {path: rel}))
-      refreshFiles()
     }).catch((e) => {
       save_state = $t('state.saveFailed')
       $message.error($t('msg.saveFailed', {err: (e && e.message) || e}))
@@ -1407,15 +1373,20 @@
   })
 
   // ---- pageDesc：AI 在 page exec JS 中经 win(id).command(data) 调用 ----
-  // 规范化为本地相对路径；仅允许 /ppt/ 根下
-  const normPath = (p) => {
-    p = String(p || '').trim().replace(/^\/+/, '')
-    if (!p || p.indexOf('..') >= 0) throw new Error($t('err.badPath'))
-    const prefix = 'ppt/'
-    if (p.indexOf(prefix) !== 0) throw new Error($t('err.pathScope', {prefix: '/' + prefix}))
-    return p.slice(prefix.length)
+  // 路径：接受 /fs 引用或树路径，统一归一为 $fs 树路径（解码逐段进行，与平台一致）。
+  const decodeSegment = (segment) => {
+    if (!segment.includes('%')) return segment
+    let decoded
+    try { decoded = decodeURIComponent(segment) } catch { return segment }
+    return decoded.includes('/') ? segment : decoded
   }
-  const curGlobalPath = () => cur_kind === 'case' ? 'cases/' + cur_path : (cur_path ? '/ppt/' + cur_path : '')
+  const fsTree = (p) => {
+    const raw = String(p || '').trim()
+    if (!raw) return ''
+    if (!raw.startsWith('/fs/')) return raw
+    return raw.slice(3).split('/').map(decodeSegment).join('/')
+  }
+  const curGlobalPath = () => cur_kind === 'case' ? 'cases/' + cur_path : (cur_path ? '/fs' + cur_path : '')
 
   // pageDesc：平台操控面声明；
   // 内容创建/修改由 AI 直接 fs 读写 /ppt/ 完成，页面指令只管打开、播放与状态
@@ -1427,27 +1398,37 @@
         help: '无参数。返回 {ok, ready, mode, presenting, current, current_kind, current_case, title, slide_count}',
         handler: async () => ({ok: true, ready: !!stage_ready, mode: mode, presenting: presenting, current: curGlobalPath(), current_kind: cur_kind, current_case: cur_kind === 'case' ? cur_case : '', title: title, slide_count: slide_count})},
 
-      // 列出本地 /ppt/ 下的 PPT 文件 + 内置样例
-      {name: 'ppt_list', desc: '列出本地 /ppt/ 下的 PPT 文件与内置样例',
-        help: '无参数。返回 {ok, current, current_kind, current_case, files:[{path,size,mod_time}], cases:[{id,title,desc,slides,default}]}',
+      // 列出内置样例（文件清单由平台文件管理器负责，应用内不扫描目录）
+      {name: 'ppt_list', desc: '列出内置样例',
+        help: '无参数。返回 {ok, current, current_kind, current_case, cases:[{id,title,desc,slides,default}]}',
         handler: async () => {
-          const files = await walkJson()
           if (!cases.length) await loadCases()
           return {
             ok: true,
             current: curGlobalPath(),
             current_kind: cur_kind,
             current_case: cur_kind === 'case' ? cur_case : '',
-            files: files.map((f) => ({path: globalPath(f.path), size: f.size, mod_time: f.mod_time})),
             cases: cases.map((c) => ({id: c.id, title: c.title, desc: c.desc || '', slides: c.slides || 0, default: c.id === default_case}))
           }
         }},
 
-      // 打开指定本地文件（加载为当前文档）
-      {name: 'ppt_open', desc: '打开 /ppt/ 下的指定文档（加载为当前文档）',
-        help: 'win(id).ppt_open({path: "/ppt/xx/xx.json"})；限 /ppt/ 根下。返回 {ok, path, title, slide_count}',
+      // 打开指定文档（任意 $fs 位置）
+      {name: 'ppt_open', desc: '打开指定文档（加载为当前文档）',
+        help: 'win(id).ppt_open({path: "/fs/cloud/u/{uid}/deck/index.json"})；返回 {ok, path, title, slide_count}',
         handler: async (data) => {
-          const rel = normPath(data?.path)
+          const rel = fsTree(data?.path)
+          if (!rel) throw new Error($t('err.badPath'))
+          await openDeck(rel)
+          return {ok: true, path: globalPath(rel), title: title, slide_count: slide_count}
+        }},
+
+      // 平台 opener 入口：接收 {url, paths}
+      {name: 'open', desc: '打开一个 /fs 路径的 PPT 文档（平台 opener 使用）',
+        help: 'win(id).open({url, paths?})；url 为 /fs 引用路径',
+        handler: async (data) => {
+          const raw = data?.paths?.[0] || data?.url
+          const rel = fsTree(raw)
+          if (!rel) throw new Error('open: url required')
           await openDeck(rel)
           return {ok: true, path: globalPath(rel), title: title, slide_count: slide_count}
         }},
@@ -1465,7 +1446,7 @@
         help: 'win(id).ppt_run({path?, index?, script?})；index 从 1 开始，script 为 [{id|index, voice, stay?}] 数组。返回 {ok, presenting, start, total, path, script?, voiced?, skipped?}',
         handler: async (data) => {
             const p = data?.path
-            if (p) await openDeck(normPath(p))
+            if (p) await openDeck(fsTree(p))
             const st = stageApi()
             const total = st.slideCount
             // script 讲解脚本：[{id|index, voice}] 按序演讲，可错序跳页；页面位置用 id 定位（稳定），index 数字为 1 基
@@ -1527,36 +1508,16 @@
 
       // 新建空白 deck（{name}/index.json 拆分结构），返回全局路径
       {name: 'ppt_new', desc: '新建空白 PPT（创建后立即打开）',
-        help: 'win(id).ppt_new({name, title?})；name 必填，非法字符转 -。返回 {ok, path, slide_count}',
+        help: 'win(id).ppt_new({path?, name?, title?})；path 为 /fs 或树路径（缺省用默认目录 + name）。返回 {ok, path, slide_count}',
         handler: async (data) => {
-          const r = await newDeck(data?.name, data?.title)
+          const raw = fsTree(data?.path || '')
+          const name = sanitizeName(data?.name || '') || 'untitled'
+          const rel = raw ? (/\.json$/i.test(raw) ? raw : raw + '/index.json') : (sessRoot() + name + '/index.json')
+          const r = await newDeck(rel, data?.title || name)
           return Object.assign({ok: true}, r)
         }},
 
-      // 删除本地文件所在目录（{dir}/ 整个目录，含 json 与 image/ 图片）
-      {name: 'ppt_delete', desc: '删除 /ppt/ 下文档所在整个目录（不可恢复）',
-        help: 'win(id).ppt_delete({path})；path 传目录内任一文件（如 /ppt/xx/index.json），删除 xx/ 全目录。返回 {ok, deleted}',
-        handler: async (data) => {
-            const rel = normPath(data?.path)
-            const i = rel.lastIndexOf('/')
-            const dir = i >= 0 ? rel.slice(0, i) : rel
-            if (!dir) throw new Error($t('err.noDir', {file: rel}))
-            const wasCurrent = cur_kind === 'session' && !!cur_path && cur_path.indexOf(dir + '/') === 0
-            await fsRm(sessRoot() + dir + '/')
-            try {localStorage.removeItem(lastKey())} catch (e) { }
-            if (wasCurrent) {
-              cancelPendingSave()
-              cur_path = ''
-              cur_kind = ''
-              title = ''
-              await openSomething()
-            } else {
-              refreshFiles()
-            }
-            return {ok: true, deleted: '/ppt/' + dir + '/'}
-        }},
-
-      // 立即保存当前文档（样例则先复制为 /ppt/ 本地文件）
+      // 立即保存当前文档（样例则先复制为本地文件）
       {name: 'ppt_save', desc: '立即保存当前文档（样例先复制为本地文件）',
         help: '无参数。返回 {ok, path, forked?}',
         handler: async () => Object.assign({ok: true}, await saveNow())},
@@ -1621,6 +1582,11 @@
 </script>
 <script>
   boot()
+  // 路由参数变化（?url=）也要重新装载：缓存页重新激活时不能只靠首次初始化。
+  $scope.addCleanup($router.onChange(() => { applyRoute() }))
+</script>
+<script active>
+  applyRoute()
 </script>
 <script dispose>
   cleanup()

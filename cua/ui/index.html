@@ -118,7 +118,7 @@
 
   selectedHostId = ''
   selectedHost = null
-  sessionState = {connected: false, hostId: '', phase: 'idle', target: null, control: false, busy: false, capturing: false, acting: false, error: '', permissions: null, epoch: 0, fps: 0, streamState: 'idle', streamError: ''}
+  sessionState = {connected: false, hostId: '', phase: 'idle', target: null, control: false, busy: false, capturing: false, acting: false, error: '', errorCode: '', permissions: null, epoch: 0, fps: 0, streamState: 'idle', streamError: '', streamErrorCode: ''}
   hasFrame = false
   scale = 'fit'
   fullscreen = false
@@ -126,18 +126,22 @@
   checkingPermissions = false
   inputText = ''
   selectedKey = ''
-  uiError = ''
+  uiError = null
 
   let session, viewer, pendingConnection = null, disposed = false, visible = false, mounted = false, deviceRevision = 0
   let viewVisible = true, viewBox = null, visibilityObserver = null
   const errorMessage = error => error?.message || (typeof error === 'string' ? error : '')
+  // reportError 保留错误的 code：技能自己的固定错误走本地化文案，上游/设备
+  // 的动态诊断保留原文。
   const reportError = error => {
     if (disposed) return
-    uiError = errorMessage(error) || $t('cua.unknown_error')
+    uiError = error
+      ? {code: error.code || '', message: errorMessage(error) || $t('cua.unknown_error')}
+      : null
   }
   const run = async operation => {
     if (disposed) return
-    uiError = ''
+    uiError = null
     try { return await operation() } catch (error) { reportError(error) }
   }
   const clearView = () => {
@@ -148,7 +152,46 @@
   }
   const platform = () => selectedHost?.device_info?.os || ''
   connected = () => !!sessionState.connected
-  errorText = () => uiError || errorMessage(sessionState.error) || errorMessage(sessionState.streamError)
+  // localizeError 把技能自己的固定错误码翻成用户能读懂的文案；未知 code（上游
+  // CuaDriver 的诊断）不硬翻，原文保留。
+  const localizeError = (code, message) => {
+    switch (code) {
+      case 'video_stream_unsupported': return $t('cua.error_video_stream_unsupported')
+      case 'video_unsupported': return $t('cua.error_video_unsupported')
+      case 'no_frames': return message ? `${$t('cua.error_no_frames')} · ${message}` : $t('cua.error_no_frames')
+      case 'stream_closed': return $t('cua.error_stream_closed')
+      case 'cast_invalid_packet': return $t('cua.error_cast_invalid_packet')
+      case 'cast_invalid_control': return $t('cua.error_cast_invalid_control')
+      case 'cast_decode_timeout': return $t('cua.error_cast_decode_timeout')
+      case 'cast_invalid_frame_header': return $t('cua.error_cast_invalid_frame_header')
+      case 'cast_missing_codec': return $t('cua.error_cast_missing_codec')
+      case 'cast_decode_failed': return message ? `${$t('cua.error_cast_decode_failed')} · ${message}` : $t('cua.error_cast_decode_failed')
+      case 'cast_draw_failed': return message ? `${$t('cua.error_cast_draw_failed')} · ${message}` : $t('cua.error_cast_draw_failed')
+      case 'cast_session_failed': return message ? `${$t('cua.error_cast_session_failed')} · ${message}` : $t('cua.error_cast_session_failed')
+      case 'cast_flush_empty': return $t('cua.error_cast_flush_empty')
+      case 'cast_flush_failed': return message ? `${$t('cua.error_cast_flush_failed')} · ${message}` : $t('cua.error_cast_flush_failed')
+      case 'cast_decoder_config_failed': return message ? `${$t('cua.error_cast_decoder_config_failed')} · ${message}` : $t('cua.error_cast_decoder_config_failed')
+      case 'stale_context': return $t('cua.error_stale_context')
+      case 'control_disabled': return $t('cua.error_control_disabled')
+      case 'stale_capture': return $t('cua.error_stale_capture')
+      case 'input_queue_full': return $t('cua.error_input_queue_full')
+      case 'disconnected': return $t('cua.error_disconnected')
+      case 'closed': return $t('cua.error_closed')
+      default: return ''
+    }
+  }
+  errorText = () => {
+    const candidates = [
+      {code: uiError?.code || '', message: uiError?.message || ''},
+      {code: sessionState.errorCode || '', message: sessionState.error || ''},
+      {code: sessionState.streamErrorCode || '', message: sessionState.streamError || ''},
+    ]
+    for (const item of candidates) {
+      if (!item.message) continue
+      return localizeError(item.code, item.message) || item.message
+    }
+    return ''
+  }
   fpsText = () => {
     const fps = Number(sessionState.fps) || 0
     if (!fps) return '— fps'
@@ -170,7 +213,7 @@
   canInput = () => sessionState.control && hasFrame && connected() && !sessionState.acting && !sessionState.capturing
   resetDevice = () => {
     pendingConnection = null
-    uiError = ''
+    uiError = null
     deviceRevision++
     selectedHost = null
     clearView()

@@ -78,7 +78,6 @@ handler 接收 `(data, ctx)`，直接返回对象或字符串；失败抛出带�
 | --- | --- | --- | --- |
 | `open` | 打开 `/fs` 路径的图（平台 opener 与首页跳转共用） | `{url, paths?}` | `{ok, path, name}` |
 | `drawio_status` | 页面与文档状态（**唯一未就绪也可调用**） | 无 | `{ok, ready, viewport:{w,h}, path, name, dirty, vertices, edges, scale, selection}` |
-| `drawio_list` | 列出目录下的 `.drawio`/`.xml` 文件 | `{dir?}`（默认当前文档目录/云端默认目录） | `{ok, dir, items:[{name, path, dir, size, mod_time}]}` |
 | `drawio_open` | 打开文件到画布（有未保存改动且已有路径时先自动保存） | `{path}` | `{ok, path, name}` |
 | `drawio_new` | 新建空白图（丢弃当前内容） | 无 | `{ok}` |
 | `drawio_save` | 保存当前图 | `{path?}`（新文档未保存过必填） | `{ok, path, bytes}` |

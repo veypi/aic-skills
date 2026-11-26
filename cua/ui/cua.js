@@ -139,8 +139,8 @@ export class CuaSession {
     this.createCast = createCast;
     this.castSupported = castSupported;
     this.state = {hostId: '', phase: 'idle', connected: false, target: desktop(), control: false,
-      busy: false, capturing: false, acting: false, error: '', permissions: null, epoch: 0,
-      streamState: 'idle', streamError: '', fps: 0};
+      busy: false, capturing: false, acting: false, error: '', errorCode: '', permissions: null, epoch: 0,
+      streamState: 'idle', streamError: '', streamErrorCode: '', fps: 0};
     this.active = false;
     this.interacting = false;
     this.paused = false;
@@ -217,14 +217,14 @@ export class CuaSession {
   }
 
   _castClosed(error, epoch, generation) {
-    this._castFailure(error || new Error('CUA video stream closed'), epoch, generation);
+    this._castFailure(error || failure('stream_closed', 'CUA video stream closed'), epoch, generation);
   }
 
   async _startCast(job) {
     const epoch = job.epoch;
     const capabilityError = typeof this.connection?.openStream !== 'function'
-      ? new Error('CUA video streams require a current Pod')
-      : !this.castSupported() ? new Error('CUA video requires browser WebCodecs H264 support') : null;
+      ? failure('video_stream_unsupported', 'CUA video streams require a current Pod')
+      : !this.castSupported() ? failure('video_unsupported', 'CUA video requires browser WebCodecs H264 support') : null;
     if (capabilityError) {
       this._castFailure(capabilityError, epoch, this.castGeneration);
       throw capabilityError;
@@ -239,8 +239,11 @@ export class CuaSession {
         closed: error => this._castClosed(error, epoch, generation),
         error: error => {
           this.lastCastError = error;
-          if (error.code === 'cua_cast_session') this._castFailure(error, epoch, generation);
-          else if (this._current(epoch) && generation === this.castGeneration) this._publish({streamError: error.message});
+          // fatal（会话级失败）才停流；单帧解码错误自己重置并恢复。
+          if (error.fatal || error.code === 'cua_cast_session') this._castFailure(error, epoch, generation);
+          else if (this._current(epoch) && generation === this.castGeneration) {
+            this._publish({streamError: error.message, streamErrorCode: error.code || ''});
+          }
         },
       });
       await this.cast.ready();
@@ -250,7 +253,8 @@ export class CuaSession {
           const stats = this.cast?.stats?.() || {};
           const detail = `received=${stats.received || 0}, decoded=${stats.decoded || 0}, skipped=${stats.skipped || 0}`;
           const last = this.lastCastError ? `; last error: ${this.lastCastError.message}` : '';
-          this._castFailure(new Error(`CUA video stream produced no frames within 8 seconds (${detail})${last}`), epoch, generation);
+          this._castFailure(failure('no_frames',
+            `CUA video stream produced no frames within 8 seconds (${detail})${last}`), epoch, generation);
         }
       }, 8000);
       this._publish({capturing: false, error: ''});
@@ -359,7 +363,7 @@ export class CuaSession {
     this.paused = false;
     this.lastFailure = null;
     this._publish({hostId, phase: hostId ? 'connecting' : 'idle', target: desktop(),
-      error: '', permissions: null, streamError: ''});
+      error: '', errorCode: '', permissions: null, streamError: '', streamErrorCode: ''});
     await this._disconnect();
     if (this.closed || hostEpoch !== this.hostEpoch || !hostId) return;
     try {
@@ -426,7 +430,8 @@ export class CuaSession {
     this.paused = false;
     this.lastFailure = null;
     this.lastCastError = null;
-    this._publish({error: '', phase: this.connection ? 'ready' : 'idle', streamError: ''});
+    this._publish({error: '', errorCode: '', phase: this.connection ? 'ready' : 'idle',
+      streamError: '', streamErrorCode: ''});
     if (!this.active || !this.connection) return Promise.resolve(null);
     if (this.captureJob) return this.captureJob.promise;
     if (this.cast) return Promise.resolve(this.lastFrame);
@@ -444,7 +449,8 @@ export class CuaSession {
     this.paused = true;
     this.lastFrame = null;
     this.coordinateFrameConsumed = true;
-    this._publish({phase: 'error', error: error.message, control: false, capturing: false, acting: false});
+    this._publish({phase: 'error', error: error?.message || String(error),
+      errorCode: error?.code || '', control: false, capturing: false, acting: false});
     for (const job of this.actions.splice(0)) job.reject(error);
     this.onError(error);
   }

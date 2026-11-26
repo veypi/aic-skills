@@ -144,8 +144,25 @@ test('missing video capability fails directly without any state capture', async 
   assert.equal(session.state.streamState, 'error');
   assert.equal(session.state.phase, 'error');
   assert.equal(errors.length, 1);
+  assert.equal(errors[0].code, 'video_unsupported');
+  assert.equal(session.state.errorCode, 'video_unsupported');
   assert.deepEqual(calls.map(call => call.name), ['check_permissions']);
   assertNoStateCapture(calls);
+});
+
+// 8 秒没有画面：稳定 code + 统计诊断（页据此给本地化文案）。
+test('a stream that produces no frames reports a stable no_frames code', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {session, errors, casts} = fixture(t);
+  session.setActive(true);
+  await session.connect('device-a');
+  t.mock.timers.tick(8000);
+  await tick();
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].code, 'no_frames');
+  assert.match(errors[0].message, /received=0/);
+  assert.equal(session.state.errorCode, 'no_frames');
+  assert.equal(casts[0].closed, true);
 });
 
 test('video frame arrivals drive the reported frame rate', async t => {

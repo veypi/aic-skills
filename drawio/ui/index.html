@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="description" content="DrawIO 绘图台 — 打开、新建与回顾 .drawio 图表" />
-  <title>DrawIO 绘图台</title>
+  <title>{{ $t('app.brand') }}</title>
 </head>
 <style>
   body {
@@ -67,6 +67,9 @@
     margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     color: var(--text-color-tertiary); font-family: var(--font-family-mono, monospace); font-size: 10px;
   }
+  .time {
+    margin-top: 2px; color: var(--text-color-tertiary); font-size: 10px;
+  }
   .empty { padding: 24px 0; color: var(--text-color-tertiary); font-size: var(--font-size-sm); }
   .error {
     margin: 16px 0 0; padding-left: 12px; border-left: 2px solid var(--color-danger);
@@ -112,6 +115,7 @@
             <div class="meta">
               <div class="name">{{ r.name }}</div>
               <div class="path">{{ displayPath(r.path) }}</div>
+              <div class="time">{{ formatTime(r.time) }}</div>
             </div>
             <button class="text-btn" @click.stop="onRemove(r.path)">{{ $t('home.remove') }}</button>
           </div>
@@ -136,24 +140,26 @@
 </body>
 <script setup>
   import {loadRecent, removeRecent, clearRecent} from './recent.js'
+  import {toRef, parentOf} from './paths.js'
 
   recent = loadRecent()
   home_err = ''
   pending_clear = false
 
-  const toTree = p => String(p || '').replace(/^\/fs(?=\/)/, '')
-  const toRef = p => { const s = toTree(p); return s ? '/fs' + s : '' }
   const errMsg = e => String((e && e.message) || e)
+  formatTime = ts => {
+    const value = Number(ts)
+    if (!value) return ''
+    try { return $mod.$i18n.d(new Date(value), {dateStyle: 'medium', timeStyle: 'short'}) }
+    catch (e) { return '' }
+  }
 
   displayPath = path => toRef(path)
   go = path => { $router.push('studio?url=' + encodeURIComponent(toRef(path))) }
   goTemplate = id => { $router.push('studio?template=' + encodeURIComponent(id)) }
   const startDir = () => {
     const first = (recent[0] && recent[0].path) || ''
-    if (!first) return ''
-    const seg = String(first).split('/').filter(Boolean)
-    seg.pop()
-    return seg.length ? '/' + seg.join('/') : ''
+    return first ? parentOf(first) : ''
   }
   onOpen = async () => {
     try {
@@ -165,8 +171,23 @@
       $message.error(home_err)
     }
   }
-  // 新建 = 直接进入工作台画一张空白图（保存/另存为在工作台里做）
-  onNew = () => { $router.push('studio') }
+  // 新建：先选保存位置，再由工作台写入初始 .drawio（与保存/AI 同一实现）
+  onNew = async () => {
+    try {
+      home_err = ''
+      const picked = await $mod.$fs.pickSavePath({
+        name: $t('untitled') + '.drawio',
+        ext: '.drawio',
+        accept: ['.drawio'],
+        start: startDir(),
+      })
+      if (!picked) return
+      $router.push('studio?url=' + encodeURIComponent(toRef(picked.path)) + '&new=1')
+    } catch (error) {
+      home_err = $t('home.new_failed') + errMsg(error)
+      $message.error(home_err)
+    }
+  }
   onRemove = path => { removeRecent(path); recent = loadRecent() }
   onClear = () => {
     if (!pending_clear) { pending_clear = true; return }

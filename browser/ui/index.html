@@ -530,7 +530,7 @@
           :class="{active: selectedHostId === host.id}" :aria-pressed="selectedHostId === host.id"
           :disabled="host.status !== 'ready'">{{host.name}}</button>
         <span class="device-note" v-if="host.status !== 'ready'"
-          :title="host.error || statusText(host.status)">{{statusText(host.status)}}</span>
+          :title="errorText(host.error) || statusText(host.status)">{{statusText(host.status)}}</span>
         <span class="count" v-else
           :title="host.pages.length ? '' : $t('browser.no_windows')">{{host.pages.length}}</span>
         <button class="icon-button new-window" @click="createWindow(host.id)"
@@ -538,7 +538,7 @@
           :aria-label="$t('browser.new_window') + ' · ' + host.name"><i class="fa-solid fa-plus"
             aria-hidden="true"></i></button>
       </div>
-      <p class="device-error" v-if="host.status === 'error' && host.error">{{host.error}}<br>{{$t('browser.retry_hint')}}</p>
+      <p class="device-error" v-if="host.status === 'error' && host.error">{{errorText(host.error)}}<br>{{$t('browser.retry_hint')}}</p>
       <div class="window-row" v-for="item in host.pages"
         :class="{active: selectedHostId === host.id && selected()?.id === item.id}">
         <button class="window" :aria-pressed="selectedHostId === host.id && selected()?.id === item.id"
@@ -628,6 +628,24 @@
   let lastStatus = ''
   let lastHint = ''
 
+  // errorText 把技能自己的稳定错误码翻成用户能读懂的文案；上游/设备的动态诊断
+  // 原文保留（不硬翻整段日志）。
+  errorText = value => {
+    const raw = String(value ?? '').trim()
+    if (!raw) return ''
+    const [code, ...rest] = raw.split(':')
+    const detail = rest.join(':').trim()
+    switch (code) {
+      case 'invalid_frame': return $t('browser.invalid_frame')
+      case 'send_failed': return $t('browser.send_failed')
+      case 'decode_failed': return detail ? `${$t('browser.decode_failed')}: ${detail}` : $t('browser.decode_failed')
+      case 'input_failed': return detail ? `${$t('browser.input_failed')}: ${detail}` : $t('browser.input_failed')
+      case 'device_error': return detail ? `${$t('browser.device_error')}: ${detail}` : $t('browser.device_error')
+      case 'device_not_ready': return $t('browser.device_not_ready')
+      default: return raw
+    }
+  }
+
   const applyState = state => {
     devices = state.devices
     selectedHostId = state.selectedHostId
@@ -637,12 +655,12 @@
     if (!addressFocused) address = displayAddress(state.pageUrl)
     if (state.status && state.status !== lastStatus) {
       lastStatus = state.status
-      $message.error(state.status)
+      $message.error(errorText(state.status))
     } else if (!state.status) lastStatus = ''
     // 输入类错误只提示一句（黄色）：画面链路还活着，不该用报错的口吻。
     if (state.hint && state.hint !== lastHint) {
       lastHint = state.hint
-      $message.warning(state.hint)
+      $message.warning(errorText(state.hint))
     } else if (!state.hint) lastHint = ''
     live = state.live
     dialog = state.dialog
@@ -703,7 +721,17 @@
 
 <script>
   session.attachViewer($refs.canvas, $refs.keyboard)
+  // 轮询的开关由 active/deactive 控制；这里先起一轮，避免页面还没等到第一次
+  // active 时就没有设备清单。
   session.startPolling()
+</script>
+
+<script active>
+  session.setActive(true)
+</script>
+
+<script deactive>
+  session.setActive(false)
 </script>
 
 <script dispose>

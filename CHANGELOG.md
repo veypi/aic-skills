@@ -4,6 +4,12 @@
 
 两个版本面：**模块版本**（本文件 / tag `vX.Y.Z`，Go 依赖面）与**技能版本**（各 `SKILL.md` frontmatter 的 `version:`，进入 `skills.builtin` 指纹）。内容更新 bump 技能版本以触发自动定版；事件执行时无条件整包覆盖，不做版本大小比较。契约或结构变化 bump 模块版本。
 
+## 0.4.9 — 2026-11-25
+
+- `play_with_ai`（1.0.7 → 1.0.8）：**修平台契约改名导致的静默失效**——平台把 `$ai` 的会话资源从 `sessions` 改名为 `conversations`（旧名不留别名），`describe()` 里读 `aiService.sessions.peek/load` 直接抛 TypeError 被外层 try/catch 吞掉，**AI 席位面板的「agent 名字 · 会话模型」静默变空**（回落短 id）。改读 `aiService.conversations.*`，测试夹具与用例名同步。
+- `aic_guide`（1.1.0 → 1.1.1）：**页面地图对齐平台会话路由改名**——会话记录页 `/agents/{id}/sessions` → `/agents/{id}/conversations`，新增指定会话页 `/agents/{id}/conversations/{cid}`；网关侧「会话频道控制台」URL 由 `/gateways/{id}/channels/{cid}` 改为 `/gateways/{id}/routes/{rid}`（平台已删 Channel 概念，外部会话改由 GatewayRoute 承担；页面上的可见标题仍是「会话频道」）。实时语音行的 `.chip-voice`（音色）经核仍有效——音色选择由 `ai-model` 组件渲染，未改。
+- `create`（1.0.18 → 1.0.19）：`references/materials.md` 补平台 `$ai` 契约——**会话资源叫 `conversations` 不叫 `sessions`**（`$ai.conversations.peek/load/query`、`$ai.messages.get`），并补页面指令的客户端工具结果语义：handler 返回值写回该次调用的配对结果行、同一调用重复提交不重复执行（幂等）、结果正文为空表示尚未产出。
+
 ## 0.4.8 — 2026-11-21
 
 - `video_studio`（1.1.11 → 1.1.12）：

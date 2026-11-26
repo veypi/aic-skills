@@ -5,11 +5,12 @@
 
 export const id = 'gomoku'
 export const name = '五子棋'
+export const nameKey = '_game.gomoku.name'
 
 // 席位：数量与含义由游戏自己定，公共组件不设上限（这里 2 人）
 export const seats = [
-  { id: 'black', name: '黑方', symbol: '●' },
-  { id: 'white', name: '白方', symbol: '○' },
+  { id: 'black', name: '黑方', nameKey: '_game.gomoku.seat.black', symbol: '●' },
+  { id: 'white', name: '白方', nameKey: '_game.gomoku.seat.white', symbol: '○' },
 ]
 export const first = 'black'
 

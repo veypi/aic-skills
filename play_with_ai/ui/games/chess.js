@@ -5,10 +5,11 @@
 
 export const id = 'chess'
 export const name = '象棋'
+export const nameKey = '_game.chess.name'
 
 export const seats = [
-  { id: 'red', name: '红方', symbol: '红' },
-  { id: 'black', name: '黑方', symbol: '黑' },
+  { id: 'red', name: '红方', nameKey: '_game.chess.seat.red', symbol: '红' },
+  { id: 'black', name: '黑方', nameKey: '_game.chess.seat.black', symbol: '黑' },
 ]
 export const first = 'red'
 

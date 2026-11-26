@@ -899,7 +899,7 @@
 <script setup>
   import {starterDoc, defaultTheme, normalizeDoc, uid, waitMediaSeek, waitMediaReady, prepareMedia, easing, easingOf, springPhysics, bezierEasing, interpolate} from './video/engine.js'
   import {pushRecent, loadRecent} from './recent.js'
-  import {ARCHIVE_EXT, ARCHIVE_FORMAT, DEFAULT_DIR, toTree, toRef, parentOf, archiveName, assertArchivePath, assertDocumentRefs, resolveRef, defaultArchivePath, readText, pickerStart} from './archive.js'
+  import {ARCHIVE_EXT, ARCHIVE_FORMAT, DEFAULT_DIR, toTree, toRef, parentOf, archiveName, assertArchivePath, assertDocumentRefs, resolveRef, defaultArchivePath, readText, readTextAt, pickerStart} from './archive.js'
 
   // ---- 状态 ----
   doc = null            // 当前 video_studio/1 文档对象（真身，proxy）
@@ -1022,14 +1022,15 @@
   }
 
   // ---- 统一文件树：/cloud、/page、/{host_id} 对编辑器完全同构 ----
+  // 路径原样交给 $fs：它负责 /fs 引用的解码与端校验，返回的 path 是真实树路径。
   storageReady = () => !!$mod.$fs
-  const fsGet = (path) => $mod.$fs.readFile(toTree(path))         // {ok, content(string|Blob), mime, size}
+  const fsGet = (path) => $mod.$fs.readFile(String(path || ''))      // {ok, content(string|Blob), mime, size, path}
   const fsText = (path) => readText($mod.$fs, path)
-  const fsPut = (path, content) => $mod.$fs.writeFile(toTree(path), content)   // string | Blob
+  const fsPut = (path, content) => $mod.$fs.writeFile(String(path || ''), content)   // string | Blob
   const fsLs = async (path) => {
-    try {return await $mod.$fs.list(toTree(path))} catch (e) {return {ok: false, items: []}}
+    try {return await $mod.$fs.list(String(path || ''))} catch (e) {return {ok: false, items: []}}
   }
-  const fsRm = (path) => $mod.$fs.remove(toTree(path))
+  const fsRm = (path) => $mod.$fs.remove(String(path || ''))
 
   // ---- 初始化与文件选择：首页、opener、AI 都汇聚到同一存档路径 ----
   // setup 不碰 DOM；首次打开由挂载脚本触发。异步子组件仍可能晚到，统一在此等待。
@@ -1407,11 +1408,11 @@
     easing, easingOf, bezier: bezierEasing, spring: springPhysics, interpolate,
   })
   // three.js 核心纯数学/几何类（无 WebGL 依赖），首次 run_js 用时才懒加载（691KB 不进首屏）
-  // 注意：vhtml 编译后动态 import 的相对路径基准是 /vhtml/（非组件目录）——
-  // 必须用 $mod.scoped 拼绝对路径（静态 import 才会按组件路径重写）
+  // 动态 import 用相对路径：运行时按组件目录解析并自动补包前缀，
+  // 手拼 $mod.scoped 会变成 /skills/cloud/<id>/skills/cloud/<id>/...（双前缀）。
   let threeCoreP = null
   const runJsThreeKit = async () => {
-    const m = await (threeCoreP || (threeCoreP = import($mod.scoped + '/video/vendor/three.module.js')))
+    const m = await (threeCoreP || (threeCoreP = import('./video/vendor/three.module.js')))
     const keys = ['Vector2', 'Vector3', 'Vector4', 'Matrix3', 'Matrix4', 'Quaternion', 'Euler', 'Color',
       'Spherical', 'Cylindrical', 'Plane', 'Ray', 'Triangle', 'Line3', 'Box2', 'Box3', 'Sphere',
       'Curve', 'CurvePath', 'Path', 'Shape',
@@ -1530,14 +1531,16 @@
       if (curPath && curPath !== target) await flushSave()
       const dir = parentOf(target)
       // 先解析场景引用（scenes 字符串 → 对象），再设 doc：拆分结构由此还原为内存对象数组
-      const raw = JSON.parse(await fsText(target))
+      // 读取用 $fs 返回的归一路径作为当前路径（/fs 引用的解码由平台负责）。
+      const main = await readTextAt($mod.$fs, target)
+      const raw = JSON.parse(main.text)
       if (raw.format !== ARCHIVE_FORMAT) throw new Error('不支持的存档格式：' + String(raw.format || '缺失 format'))
       const sr = await resolveSceneRefs(raw, (s) => fsText(resolveRef(dir, s)))
       assertDocumentRefs(raw)
       const d = ensureTheme(raw)
-      curPath = target
-      curDir = dir
-      curName = archiveName(target)
+      curPath = main.path
+      curDir = parentOf(main.path)
+      curName = archiveName(main.path)
       curTitle = d.title || curName
       doc = d
       cur_split = sr.split
@@ -2364,6 +2367,7 @@
 
   // 导出文件扩展名（与格式对应）
   const exExt = (format) => format === 'wav' ? 'wav' : format === 'mp4' ? 'mp4' : 'webm'
+  // 成品直接下载到浏览器：它的归宿是播放器/剪辑软件，不是平台文件树。
   const downloadBlob = (blob, filename) => {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -2375,7 +2379,6 @@
     link.remove()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
-  // 成品直接下载到浏览器，不占用存档所在的 $fs 位置
   startExport = async () => {
     if (!doc || exporting) return
     const {w, h} = exSize()

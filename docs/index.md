@@ -25,10 +25,12 @@
 | `office_studio` / `ppt_studio` / `video_studio` / `play_with_ai` | 各包 `SKILL.md` 与其 `references/` |
 | `3d_maker` | [3d_maker/SKILL.md](../3d_maker/SKILL.md)（建模代码编写指南 + 工作台 UI） |
 | `hello` | [hello/SKILL.md](../hello/SKILL.md)（最小 CLI 示例） |
+| `aic_guide` | [aic_guide/SKILL.md](../aic_guide/SKILL.md)（平台导览手册） |
 
 ## 约定
 
-- 技能内容变更必须 bump 该包 `SKILL.md` 的 `version:`（它进入 `skills.builtin` 指纹，触发自动定版；
-  事件执行时无条件整包覆盖，不做版本大小比较），并同步 `builtin_test.go` 的版本期望与 README 的版本表。
+- 技能内容变更**不主动 bump** 该包 `SKILL.md` 的 `version:`：版本号是发版信号（它进入
+  `skills.builtin` 指纹，触发自动定版；事件执行时无条件整包覆盖，不做版本大小比较）。日常开发保持版本
+  不动，由用户明确确定发版时再统一修改版本、同步 `builtin_test.go` 的版本期望与 README 的版本表。
 - 契约或结构变化 bump 模块 `VERSION` 并写 CHANGELOG；文档与代码注释里的跨仓指针
   （如 aic `docs/reference/skill.md`）随对方仓库移动同轮更新。

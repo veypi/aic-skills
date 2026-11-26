@@ -7,7 +7,7 @@
 // 整档结构：
 // {
 //   game: 'gomoku',
-//   v: 2,                      // 存档格式版本（结构变了就 bump）
+//   v: 3,                      // 存档格式版本（结构变了就 bump）
 //   current: {
 //     id, state,                 // state = 游戏核心的纯局面
 //     executors: { seatId: {kind:'human'} | {kind:'ai', sessionId, agentId} },
@@ -16,15 +16,15 @@
 //     resigned: [seatId],
 //     created_at, updated_at
 //   },
-//   history: [ {id, state, moves, winner, result, created_at, ended_at} ]
+//   history: [ {id, state, moves, winner, outcome, created_at, ended_at} ]
 // }
+//
+// 兼容性：产品仍是测试期，不做历史数据兼容——版本号对不上就整档丢弃并提示，
+// 绝不硬解旧结构（宁可让用户重开一局，也不要半坏的局面）。
 
-import { migrateLegacy } from './legacy.js'
+export const FORMAT_VERSION = 3
 
-// 存档格式版本：结构不兼容时 bump；读档时版本对不上 → 迁移或丢弃，绝不硬解
-export const FORMAT_VERSION = 2
-
-export function createStore({ fs, dir = '/page/.games', historyCap = 50, now = () => Date.now() }) {
+export function createStore({ fs, dir = '/page/.games', historyCap = 50, now = () => Date.now(), notify }) {
   const pathOf = (gameId) => `${dir}/${gameId}.json`
 
   async function load(gameId) {
@@ -37,16 +37,12 @@ export function createStore({ fs, dir = '/page/.games', historyCap = 50, now = (
     } catch (_) {
       return null // 无存档（或读坏了）：全新开始
     }
-    if (!d || d.game !== gameId) return null
-    if (d.v === FORMAT_VERSION) return d
-    // 无版本号：可能是 1.0.x 的新格式（当时还没写版本号），也可能是旧试验版的格式
-    if (d.current && d.current.state && typeof d.current.state === 'object') {
-      return { ...d, v: FORMAT_VERSION }
+    if (!d || d.game !== gameId || d.v !== FORMAT_VERSION) {
+      // 版本对不上 = 结构不可知：整档丢弃，让用户从新局开始
+      notify?.('archive_format', { game: gameId })
+      return null
     }
-    const migrated = migrateLegacy(d, gameId)
-    if (migrated) return { ...migrated, v: FORMAT_VERSION }
-    console.warn(`play_with_ai: 存档格式不认识（${gameId}），已丢弃旧档`)
-    return null
+    return d
   }
 
   async function save(gameId, doc) {

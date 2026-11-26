@@ -39,15 +39,15 @@ ivec.ai 官方**技能内容仓**。技能 = `SKILL.md` + 可选包根 `manifest
   服务或启动器）；owner 自登记服务用 `commands add` 或设备 `commands` 配置段接入。
 - 技能页面入口与 HTTP 包服务**同段**：`/skills/cloud/{id}`（对齐 `/fs/cloud`——裸入口加载包内
   `ui/index.html`，同段又是包服务）；子页 `/skills/cloud/{id}/{page}`，详情与管理 `/skills/detail/cloud/{id}`
-  （按 role 自动分派；成员 `/members`、数据 `/data`）。页面用 `url_prefix` / `$mod.scoped` 定位资源，**不要硬编码平台地址**。
+  （按 role 自动分派；成员 `/members`、数据 `/data`）。包内请求用相对地址（运行时自动补前缀），需要完整包内资源路径时用 `$mod.scoped`，**不要硬编码平台地址**。
   注意 fs 工具路径仍是 `/skills/{id}/...`（与 URL 不同段，勿混用）。
 
 ## 消费方式
 
 平台侧由 aic 的 `skills.builtin` 维护事件定版：首装整包落盘并建行（`id` = 包名、属主
 `system`、公开）。事件指纹由「包名 + 内嵌 `version`」组成；指纹变化触发执行，管理员也可强制重跑。
-**执行时不再比较行版本**，而是把全部内嵌包无条件整目录原子交换并全量刷新行元数据；因此内容变更必须
-bump 对应技能版本以改变指纹。设备侧只有官方预装包共用这份 embed（browser/cua 由 pod 启动定版）；
+**执行时不再比较行版本**，而是把全部内嵌包无条件整目录原子交换并全量刷新行元数据；因此内容只有在
+用户明确确定发版、此时统一 bump 对应技能版本改变指纹后，才会随内嵌包发布到平台（日常开发不主动 bump）。设备侧只有官方预装包共用这份 embed（browser/cua 由 pod 启动定版）；
 其余包由设备用 `commands install <id>` 拉取，并按各包 SKILL.md 安装依赖；需要包内程序时才自行编译
 `bin/<name>`（预装包用发行包附带的预编译程序，无需 Go 工具链）。
 
@@ -74,7 +74,8 @@ GOWORK=off go test ./...
 - **模块版本**：[VERSION](VERSION) 与 tag `vX.Y.Z`，变更见 [CHANGELOG.md](CHANGELOG.md)——
   Go 依赖面，消费方（aic 与 aic-pod）据此解析。
 - **技能版本**：各 `SKILL.md` frontmatter 的 `version:`——内容版本，也是 `skills.builtin`
-  指纹的组成部分；内容变更要发布到平台时 bump 以触发自动定版（事件执行后无条件覆盖，不做版本大小比较）。
+  指纹的组成部分；版本号是发版信号，日常修改不主动 bump，由用户明确确定发版时统一修改后随内嵌包发布
+  （事件执行后无条件覆盖，不做版本大小比较）。
 
 贡献者与 AI 代理须知（契约与不变量）见 [AGENTS.md](AGENTS.md)；文档地图见
 [docs/index.md](docs/index.md)。

@@ -328,6 +328,113 @@ test('input errors keep the stream, a dropped stream reconnects quietly', async 
   }
 });
 
+// 路由停用（cached route deactive）：设备轮询、流重连与画面流都必须停下；
+// 重新激活后再按当前状态接回来。连接器的连接由连接器自己管，这里只管自己的工作。
+test('deactivating the route stops polling, reconnect and the stream, and reactivating resumes', async () => {
+  const {hosts, devices} = makeWorld();
+  const device = devices.get('mbp');
+  const streams = [];
+  device.connection.openStream = () => {
+    const stream = {ready: Promise.resolve(), send: () => true, close: () => {stream.closed = true;}};
+    streams.push(stream);
+    return stream;
+  };
+  const oldDocument = globalThis.document;
+  globalThis.document = {hidden: false, addEventListener() {}, removeEventListener() {}};
+  try {
+    const canvas = {
+      width: 0, height: 0,
+      getContext: () => ({drawImage() {}}),
+      addEventListener() {}, removeEventListener() {},
+    };
+    const keyboard = {value: '', addEventListener() {}, removeEventListener() {}, focus() {}};
+    const session = new BrowserSession(hosts);
+    await ready(session);
+    session.attachViewer(canvas, keyboard);
+    assert.ok(session.viewer, '画面流应当已建立');
+
+    let targetCalls = 0;
+    device.onCall = tool => { if (tool === 'targets') targetCalls++; };
+    session.startPolling(5);
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.ok(targetCalls > 0, '激活时轮询应当在进行');
+
+    session.setActive(false);
+    assert.equal(session.viewer, null, '停用后不得占着设备的流');
+    assert.equal(session.timer, null, '停用后不得留着轮询定时器');
+    const callsAfterDeactivate = targetCalls;
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(targetCalls, callsAfterDeactivate, '停用后不得继续轮询设备');
+
+    // 停用期间的断流不得触发重连，也不得重开流。
+    session.onStream({closed: true, reason: 'Byte stream disconnected'});
+    assert.equal(session.reconnectTimer, null, '停用后不得安排重连');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(streams.length, 1, '停用后不得重开流');
+
+    // 重新激活：轮询与画面都接回来。
+    session.setActive(true);
+    assert.ok(session.timer, '恢复后轮询应当重新开始');
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.ok(targetCalls > callsAfterDeactivate, '恢复后应当继续轮询');
+    assert.ok(session.viewer, '恢复后应当重新接回画面流');
+    session.dispose();
+  } finally {
+    globalThis.document = oldDocument;
+  }
+});
+
+// 连接已被连接器释放（closed）时不得开新流：等连接器交付新连接再恢复。
+test('a released device connection does not open a stream until a new connection arrives', async () => {
+  const {hosts, devices} = makeWorld();
+  const device = devices.get('mbp');
+  const streams = [];
+  device.connection.openStream = () => {
+    const stream = {ready: Promise.resolve(), send: () => true, close: () => {stream.closed = true;}};
+    streams.push(stream);
+    return stream;
+  };
+  const oldDocument = globalThis.document;
+  globalThis.document = {hidden: false, addEventListener() {}, removeEventListener() {}};
+  try {
+    const canvas = {
+      width: 0, height: 0,
+      getContext: () => ({drawImage() {}}),
+      addEventListener() {}, removeEventListener() {},
+    };
+    const keyboard = {value: '', addEventListener() {}, removeEventListener() {}, focus() {}};
+    const session = new BrowserSession(hosts);
+    await ready(session);
+    session.attachViewer(canvas, keyboard);
+    assert.ok(session.viewer);
+
+    // 连接器停用时关掉连接，页面也同时停用。
+    await device.connection.close();
+    session.setActive(false);
+    assert.equal(session.viewer, null);
+
+    // 重新激活：旧连接已关闭，不得拿它开流。
+    session.setActive(true);
+    assert.equal(session.viewer, null, '已关闭的连接不得再开流');
+    assert.equal(streams.length, 1);
+
+    // 连接器交付新连接后，画面自己接回来。
+    const fresh = {
+      closed: false,
+      execCall: device.connection.execCall.bind(device.connection),
+      openStream: device.connection.openStream,
+      close: async () => {fresh.closed = true;},
+    };
+    await session.connectDevice({id: 'mbp', name: 'mbp'}, fresh);
+    await session.queue;
+    assert.ok(session.viewer, '新连接到位后应当接回画面流');
+    assert.equal(streams.length, 2);
+    session.dispose();
+  } finally {
+    globalThis.document = oldDocument;
+  }
+});
+
 // 看不见平台窗口时不占着设备的画面流：恢复可见后自己接回来。
 test('hidden view releases the device stream and takes it back', async () => {
   const { hosts, devices } = makeWorld();

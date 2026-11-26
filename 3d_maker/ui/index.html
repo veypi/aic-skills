@@ -86,7 +86,7 @@
 </body>
 <script setup>
   import {loadRecent, removeRecent, clearRecent} from './recent.js'
-  import {MODEL_EXT, toRef, parentOf, modelName} from './storage.js'
+  import {MODEL_EXT, INITIAL_MODEL_CODE, toRef, parentOf, modelName} from './storage.js'
 
   recent = loadRecent()
   cases = []
@@ -100,7 +100,7 @@
     homeError = ''
     try {
       const start = recent[0] ? parentOf(recent[0].path) : ''
-      const picked = await $fs.pickFiles({accept: ['.js'], multiple: false, start})
+      const picked = await $fs.pickFiles({accept: [MODEL_EXT], multiple: false, start})
       if (picked) openPath(picked.path)
     } catch (error) { homeError = $t('home.open_failed') + String(error?.message || error) }
   }
@@ -108,8 +108,11 @@
     homeError = ''
     try {
       const start = recent[0] ? parentOf(recent[0].path) : ''
-      const picked = await $fs.pickSavePath({name: $t('home.untitled') + MODEL_EXT, ext: MODEL_EXT, accept: ['.js'], start})
-      if (picked) goStudio('?url=' + encodeURIComponent(toRef(picked.path)) + '&new=1')
+      const picked = await $fs.pickSavePath({name: $t('home.untitled') + MODEL_EXT, ext: MODEL_EXT, accept: [MODEL_EXT], start})
+      if (!picked) return
+      // 新建即落盘：先写一份可运行的初始模型，再进入工作台打开这个真实文件。
+      await $fs.writeFile(picked.path, INITIAL_MODEL_CODE)
+      openPath(picked.path)
     } catch (error) { homeError = $t('home.new_failed') + String(error?.message || error) }
   }
   removeHistory = path => { removeRecent(path); recent = loadRecent() }
@@ -129,7 +132,7 @@
   }
 
   pageDesc = {
-    desc: '3D Maker 模型架：打开、新建 .3d.js 单文件模型，展示最近记录与内置案例',
+    desc: '3D Maker 模型架：打开、新建 .3dm 单文件模型，展示最近记录与内置案例',
     commands: [
       {name: 'status', desc: '首页状态与最近记录', handler: async () => ({ok: true, recent: loadRecent(), cases})},
     ],

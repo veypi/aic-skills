@@ -65,25 +65,22 @@ test('读档：版本号对得上直接放行', async () => {
   assert.equal(back.current.id, 'g1')
 })
 
-test('读档：旧试验版档（无版本号 + 无 state）迁移成新格式', async () => {
+test('读档：版本对不上的旧档直接丢弃（测试期不做历史兼容，不硬解旧结构）', async () => {
   const fs = memFS()
   const board = new Array(225).fill(0)
   board[0] = 1
   fs.files.set('/page/.games/gomoku.json', JSON.stringify({ game: 'gomoku', current: { id: 'g-old', board, turn: 1, phase: 'playing' } }))
   const store = createStore({ fs })
-  const back = await store.load('gomoku')
-  assert.equal(back.v, FORMAT_VERSION)
-  assert.equal(back.current.state.cells[0], 'black')
-  assert.equal(back.current.state.turn, 'black')
+  assert.equal(await store.load('gomoku'), null)
 })
 
-test('读档：1.0.x 的新格式（无版本号但有 state）补上版本号放行', async () => {
+test('读档：缺版本号的旧格式也丢弃，并回调通知', async () => {
   const fs = memFS()
   fs.files.set('/page/.games/gomoku.json', JSON.stringify({ game: 'gomoku', current: { id: 'g1', state: { turn: 'black' } } }))
-  const store = createStore({ fs })
-  const back = await store.load('gomoku')
-  assert.equal(back.v, FORMAT_VERSION)
-  assert.equal(back.current.id, 'g1')
+  const notices = []
+  const store = createStore({ fs, notify: (code, params) => notices.push([code, params]) })
+  assert.equal(await store.load('gomoku'), null)
+  assert.deepEqual(notices, [['archive_format', {game: 'gomoku'}]])
 })
 
 test('读档：认不出的档直接丢弃（返回 null，不把脏档喂给会话）', async () => {

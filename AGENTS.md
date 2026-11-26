@@ -52,8 +52,8 @@ Boundary (contract truth: aic `docs/reference/skill.md`):
   fingerprint (package name + embedded version). A changed fingerprint triggers seeding; a forced
   rerun is also available. Once the event runs, every embedded package is replaced and its row metadata
   fully refreshed **without comparing version ordering**. This repository keeps numeric dotted versions;
-  bump the affected skill when its content changes **and the change should reach the platform** —
-  the version is the seeding signal, so a content change without a bump stays unpublished.
+  the version is the release signal, so daily edits do **not** bump it — bump the affected skills
+  together only when the user explicitly decides to release, and the change ships with that fingerprint.
 - The **module version** (`VERSION` + `CHANGELOG.md`, tag `vX.Y.Z`) is the Go dependency
   surface used by the platform consumer (aic). Release = commit → tag → push → consumer bumps `require`.
 - Never put build artifacts in a skill directory (binaries, `*.zip`, `*.sqlite`):
@@ -79,7 +79,9 @@ Boundary (contract truth: aic `docs/reference/skill.md`):
   subpages are `/skills/cloud/{id}/{page}`; detail and management live at
   `/skills/detail/cloud/{id}` (role-dispatched; members `/members`, data `/data`). Use the
   `url_prefix` returned by the `skills` tool's `search` / `load` actions for
-  API/static resources, `$mod.scoped` for HTTP package paths, `$router` / `$mod.router_prefix`
+  API/static resources, relative addresses inside a package (the runtime adds the prefix) for in-page
+  requests, `$mod.scoped` only when a full package resource path is required, and `$router` /
+  `$mod.router_prefix`
   for in-page navigation. The fs-tool package path stays `/skills/{id}/...` (a different
   segment from the URL). **Never hardcode platform hosts or ports** in skill content or UI.
 - Shared page services (`$auth`, `$ai`, `$hosts`, `$skills`, `$account`, `$catalog`, `$fs`,

@@ -9,7 +9,6 @@
   body {
     --display-font: "Iowan Old Style", "Palatino Linotype", "Songti SC", "Noto Serif CJK SC", serif;
     height: 100%; min-height: 0; overflow: hidden; container-type: inline-size;
-    background: var(--bg-color); color: var(--text-color);
     font-size: clamp(11px, .9cqw, 13px);
   }
   button, textarea, input { font: inherit; }
@@ -109,7 +108,7 @@
   .step h3 { margin: 13px 0 0; font-family: var(--display-font); font-size: clamp(21px, 2cqw, 25px); font-weight: 500; letter-spacing: -.02em; }
   .step p { margin: 10px 0 0; color: var(--text-color-secondary); font-size: clamp(12px, 1.1cqw, 14px); line-height: 1.75; }
   .footer { display: flex; justify-content: space-between; gap: 20px; padding-top: 20px; color: var(--text-color-tertiary); font-size: var(--font-size-xs); }
-  .toast { position: fixed; z-index: 50; right: 22px; bottom: 22px; max-width: min(360px, 80cqw); padding: 11px 14px; border: 1px solid var(--border-color); border-radius: 5px; background: var(--bg-color); color: var(--text-color); box-shadow: var(--shadow-md); font-size: var(--font-size-xs); }
+
   @container (max-width: 900px) {
     .hero { grid-template-columns: minmax(0, 1fr); gap: 26px; }
     .hero h1 { max-width: 650px; font-size: clamp(32px, 6.5cqw, 46px); }
@@ -200,7 +199,6 @@
       </section>
 
     </main>
-    <div v-if="notice" class="toast" role="status">{{ notice }}</div>
   </div>
 </body>
 <script setup>
@@ -210,21 +208,14 @@
   cases = []
   caseError = ''
   formError = ''
-  notice = ''
   presets = PRESETS
   baseColor = PRESETS[0]
   mode = 'light'
   theme = makeTheme(baseColor, mode)
   themeError = ''
 
-  let noticeTimer = 0
-  const directInstruction = '\n\n如果已有目标项目，直接修改对应代码；如果是新界面，先确认真实内容与保存位置，再创建自包含 HTML 并用 page open 打开。不要创建 .design 项目。'
-  const showNotice = text => {
-    notice = text
-    if (noticeTimer) clearTimeout(noticeTimer)
-    noticeTimer = setTimeout(() => { notice = '' }, 2600)
-  }
-  $scope.addCleanup(() => { if (noticeTimer) clearTimeout(noticeTimer) })
+  // 附加指令与主题指令都是用户可见文案：走 $t，保证中英文界面一致
+  const directInstruction = () => '\n\n' + $t('home.direct_instruction')
 
   goChat = prompt => {
     const chatHref = '/?user_prompt=' + encodeURIComponent(prompt)
@@ -240,7 +231,7 @@
   startBrief = () => {
     const value = brief.trim()
     if (!value) { formError = $t('home.brief_required'); $refs.brief?.focus(); return }
-    goChat('/skills:design ' + value + directInstruction)
+    goChat('/skills:design ' + value + directInstruction())
   }
   quickNew = () => {
     brief = $t('home.quick_new_prompt')
@@ -258,13 +249,13 @@
     if (os?.open) { os.open(path); return }
     window.open(path, '_blank')
   }
-  useCase = item => { goChat('/skills:design ' + item.prompt + directInstruction) }
+  useCase = item => { goChat('/skills:design ' + item.prompt + directInstruction()) }
   copyText = async (text, success) => {
     try {
       if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
       await navigator.clipboard.writeText(text)
-      showNotice(success)
-    } catch (error) { showNotice($t('home.copy_failed')) }
+      $message.success(success)
+    } catch (error) { $message.error($t('home.copy_failed')) }
   }
 
   setBase = color => {
@@ -272,7 +263,10 @@
     try {
       baseColor = normalizeHex(color)
       theme = makeTheme(baseColor, mode)
-    } catch (error) { themeError = String(error?.message || error) }
+    } catch (error) {
+      // theme.js 只抛稳定错误码；用户可见文案在界面层翻译
+      themeError = error && error.code === 'INVALID_HEX' ? $t('home.invalid_color') : $t('home.theme_failed')
+    }
   }
   setMode = value => { mode = value; theme = makeTheme(baseColor, mode); themeError = '' }
   tokenText = () => themeCSS(theme)
@@ -287,7 +281,7 @@
   })
   useTheme = () => {
     const request = brief.trim() || $t('home.theme_default_prompt')
-    goChat('/skills:design ' + request + '\n\n请使用以下语义 Token，并保持现有平台的明暗主题可切换：\n' + tokenText() + directInstruction)
+    goChat('/skills:design ' + request + '\n\n' + $t('home.theme_instruction') + '\n' + tokenText() + directInstruction())
   }
 
   loadCases = async () => {

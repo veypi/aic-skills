@@ -15,8 +15,8 @@ icon: fa-solid fa-cubes
 ## 0. 代码如何送达页面执行（page exec 接口）
 
 **你的可见性边界（重要）**：你的信息来源只有两部分——① 本文档（SKILL.md）注入的知识；② 页面注册的指令（见下）。
-模型采用**单个 `*.3d.js` 存档文件**，可位于任意 `$fs` 端和目录。技能不维护私有模型目录，也不在 localStorage 缓存代码正文；首页只保存最近打开路径。
-页面工具栏的「打开 / 保存」走平台原生文件对话框（`$fs.pickFiles` / `$fs.pickSavePath`），可读写 cloud/page/host 上的模型；「导出」选择格式后直接浏览器下载成品。新建时先选择目标路径，保存时才写入代码。
+模型采用**单个 `*.3dm` 存档文件**，可位于任意 `$fs` 端和目录。技能不维护私有模型目录，也不在 localStorage 缓存代码正文；首页只保存最近打开路径。`.3dm` 已绑定 opener：文件管理器里点这种文件会直接打开工作台。
+页面工具栏的「打开 / 保存」走平台原生文件对话框（`$fs.pickFiles` / `$fs.pickSavePath`），可读写 cloud/page/host 上的模型；「导出」把成品（STL/OBJ/GLB/3MF…）直接交给浏览器下载——它们的归宿是切片软件/打印机，不是平台文件树。新建时先选择目标路径，并立即写入一份可运行的初始模型。
 页面注册指令的完整清单见 §0.3。
 
 建模代码通过 `exec` 工具（`_host=page`）推送到 3D Maker Studio 执行。`script` 是 async JavaScript 函数体：用 `open({url})` 打开工作台，用 `return await commands()` 发现业务函数，再用 `win(id).command(data)` 顺序调用。skill_id 取自 skill 列表。
@@ -32,18 +32,18 @@ return await win(opened.win_id).run_code({code: 'return box(20, 15, 10);'})
 
 ### 0.2 open / run_file —— 打开任意 $fs 位置的模型
 
-先用 `fs` 工具把代码写到用户指定的位置，例如 `/u/{uid}/models/bracket.3d.js`，再让 Studio 打开。对外统一使用 `/fs/...` 完整路径：
+先用 `fs` 工具把代码写到用户指定的位置，例如 `/u/{uid}/models/bracket.3dm`，再让 Studio 打开。对外统一使用 `/fs/...` 完整路径：
 
 ```js
 // OS opener 入口消费 {url, paths}；url 为首个文件
 return await win(opened.win_id).open({
-  url: '/fs/cloud/u/{uid}/models/bracket.3d.js',
-  paths: ['/fs/cloud/u/{uid}/models/bracket.3d.js'],
+  url: '/fs/cloud/u/{uid}/models/bracket.3dm',
+  paths: ['/fs/cloud/u/{uid}/models/bracket.3dm'],
 })
-// 业务重跑当前文件也可：await win(opened.win_id).run_file({path: '/fs/cloud/u/{uid}/models/bracket.3d.js'})
+// 业务重跑当前文件也可：await win(opened.win_id).run_file({path: '/fs/cloud/u/{uid}/models/bracket.3dm'})
 ```
 
-`open` 与 `run_file` 都调用 `runFileByPath`；路径必须是合法的 `*.3d.js`，禁止相对路径、私有默认目录与 `..`。树路径 `/cloud/...`、`/page/...`、`/{host_id}/...` 会在协议边界归一为 `/fs/...`。
+`open` 与 `run_file` 都调用 `runFileByPath`；路径必须是合法的 `*.3dm`，禁止相对路径、私有默认目录与 `..`。对外 `/fs/...` 引用与内部树路径（`/cloud/...`、`/page/...`、`/{host_id}/...`）都接受，路径解码与端校验交给 `$fs`，页面内部统一使用 `$fs` 返回的真实树路径。
 打开成功后，该文件成为当前关联文件，「保存」写回原路径；只有打开或保存成功才更新最近记录。路径、读取或执行失败会抛出带原因的 `Error`。
 
 ### 0.3 指令表
@@ -53,7 +53,7 @@ return await win(opened.win_id).open({
 | 指令 | 说明 | 调用参数 | 返回要点 |
 | --- | --- | --- | --- |
 | `run_code` | 执行一段建模代码字符串 | `{code}` | `{success, stats, parts, warnings, executionTime}`；失败抛错 |
-| `open` | OS opener：打开并执行任意端 `.3d.js` 模型 | `{url, paths?}` | 同 run_code |
+| `open` | OS opener：打开并执行任意端 `.3dm` 模型 | `{url, paths?}` | 同 run_code |
 | `run_file` | 业务重跑指定模型并设为当前关联文件 | `{path}` | 同 run_code |
 | `save_code` | 保存当前模型代码（最近一次运行的代码，含 @param 调整值）到指定路径 | `{path?}` | `{ok, path, bytes}`；省略 path → `{ok, code}` |
 | `save` | 保存当前模型；无关联文件时弹另存为 | 无 | `{ok, path, bytes}` |
@@ -77,7 +77,7 @@ return await win(opened.win_id).open({
 ### 0.5 如何选择：小模型用 run_code，大模型用 run_file
 
 - **小模型 / 简单验证**（几个图元、一两次布尔）：直接用 `run_code({code})`，一步到位
-- **大模型 / 复杂设计**（多部件、参数化、反复调整）：**先用 `fs write` 把代码写成用户指定位置的 `.3d.js` 文件，再通过 `run_file({path})` 执行渲染看结果**。之后每次修改都用 `fs edit` 改文件、再 `run_file({path})` 重跑，形成「编辑 → 渲染 → 看结果 → 再编辑」的迭代闭环
+- **大模型 / 复杂设计**（多部件、参数化、反复调整）：**先用 `fs write` 把代码写成用户指定位置的 `.3dm` 文件，再通过 `run_file({path})` 执行渲染看结果**。之后每次修改都用 `fs edit` 改文件、再 `run_file({path})` 重跑，形成「编辑 → 渲染 → 看结果 → 再编辑」的迭代闭环
 
 ## 1. 快速开始
 
@@ -305,7 +305,7 @@ return filletR > 0 ? shape.fillet(filletR) : shape;
 ### 模型导出
 
 用户在页面工具栏「导出」中选择格式后，成品直接通过浏览器下载，不写 `$fs`，也不弹另存为对话框。格式：STL（二进制/文本）、OBJ、GLB、**3MF**（3D 打印格式，保留部件名称与颜色，含 rgba 透明色）、JSON（模型）。
-页面文件操作：「打开」载入任意端的 `.3d.js` 单文件模型并运行；「保存」把当前模型代码（含 @param 调整值）写回关联文件，无关联文件时弹另存为。
+页面文件操作：「打开」载入任意端的 `.3dm` 单文件模型并运行；「保存」把当前模型代码（含 @param 调整值）写回关联文件，无关联文件时弹另存为。
 
 ### 成功
 
@@ -670,7 +670,7 @@ return parts;
 1. **直接用截图看图迭代**：`shot` 截取当前视图到指定 `/fs` 路径 → 在对应端用 `fs.read` 读回即图，平台自动落盘进消息可直接识图。每轮只做小改动（`fs edit` 改几处 → `run_file` 重跑 → `shot` + `fs.read` 自检），不再依赖用户截图中转；关键视觉确认（颜色/比例等主观项）仍可请用户过目。
 1.5. **修模先定位再动手**：`parts_audit` 给出逐部件问题清单（水密/非流形/悬空/薄壁/干涉）——先看 `issues` 定位坏件/薄壁位置，再有针对性地改代码，不要全模型重写。
 2. **打印质量你可直接判断**：`stats.printability` 的 watertight/openEdges/悬空面是你的打印反馈——交付打印模型前确认 `watertight: true`，否则按 §10 打印设计规范调整或提醒用户启用 OCCT 内核。
-3. **复杂模型必须走文件流**：先与用户确认保存位置，写入 `name.3d.js` → `win(id).run_file({path: '/fs/.../name.3d.js'})` 执行；迭代用 `fs edit` 增量修改。用户可从首页或 Studio 的「打开」重新载入。
+3. **复杂模型必须走文件流**：先与用户确认保存位置，写入 `name.3dm` → `win(id).run_file({path: '/fs/.../name.3dm'})` 执行；迭代用 `fs edit` 增量修改。用户可从首页或 Studio 的「打开」重新载入。
 4. **部件命名规范**：中文名 + 左右标注（如 `前左轮胎`、`后视镜壳(右)`），用户在属性面板可按部件隔离/隐藏，命名清晰是可用性的一部分。
 5. **run_code/run_file 结果可疑时**（如返回的统计与修改不符）：可能是页面断连后回放了上一帧缓存——先请用户刷新页面再重跑。
 6. **规模参考**：精致展示模型 60~120 个部件为宜；布尔运算集中的部件（如 10 辐条 fuse）建议封进函数复用；整体三角面超过 100 万会触发警告，切 OCCT 内核通常可降 96%。

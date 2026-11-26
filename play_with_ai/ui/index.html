@@ -2,7 +2,7 @@
 <html>
 
 <head>
-  <title>与 AI 对弈</title>
+  <title>{{ $t('play.title') }}</title>
   <style>
     /* 页面底色/字体由 OS 统一提供（body 只写布局）；颜色用平台设计 token
        —— 见 create/references/ui-component.md「样式」节 */
@@ -271,9 +271,9 @@
     </div>
     <span class="badge" :class="phase">{{ phaseText }}</span>
     <div class="spacer"></div>
-    <button v-if="phase === 'idle'" class="btn primary" @click="humanStart()">开始对局</button>
-    <button v-if="phase === 'playing'" class="btn" @click="humanStop()">结束对局</button>
-    <button v-if="phase === 'over'" class="btn primary" @click="humanStop()">再来一局</button>
+    <button v-if="phase === 'idle'" class="btn primary" @click="humanStart()">{{ $t('play.start') }}</button>
+    <button v-if="phase === 'playing'" class="btn" @click="humanStop()">{{ $t('play.stop') }}</button>
+    <button v-if="phase === 'over'" class="btn primary" @click="humanStop()">{{ $t('play.again') }}</button>
   </header>
 
   <div class="main">
@@ -290,23 +290,23 @@
         <div v-for="s in seats" class="srow">
           <span class="k">{{ s.name }}</span>
           <span class="who" :class="s.kind" :title="seatTitle(s)">{{ seatWho(s) }}</span>
-          <span v-if="s.acting" class="acting">行动中</span>
-          <button v-if="s.kind === 'open'" class="mini" @click="claimSeat(s.id)">我来</button>
-          <button v-if="s.kind === 'human'" class="mini" @click="releaseSeat(s.id)">放手</button>
+          <span v-if="s.acting" class="acting">{{ $t('play.acting') }}</span>
+          <button v-if="s.kind === 'open'" class="mini" @click="claimSeat(s.id)">{{ $t('play.claim') }}</button>
+          <button v-if="s.kind === 'human'" class="mini" @click="releaseSeat(s.id)">{{ $t('play.release') }}</button>
         </div>
         <div class="srow">
-          <span class="k">手数</span>
+          <span class="k">{{ $t('play.moves_label') }}</span>
           <span>{{ moveCount }}</span>
         </div>
         <div class="hint">
-          席位空着 = 人类代打；AI 用 start 指令绑定席位后独占该方行动权。人类与 AI 走同一套行动接口。
+          {{ $t('play.seat_hint') }}
         </div>
       </div>
 
       <div class="card">
-        <div class="ttl"><span>棋谱</span></div>
+        <div class="ttl"><span>{{ $t('play.moves_title') }}</span></div>
         <div class="moves" ref="moves">
-          <div v-if="!moves.length" class="empty">尚未落子</div>
+          <div v-if="!moves.length" class="empty">{{ $t('play.moves_empty') }}</div>
           <div v-for="m in moves" class="mv">
             <span class="n">{{ m.n }}.</span>
             <span>{{ seatLabel(m.seatId) }}</span>
@@ -318,20 +318,20 @@
 
       <div class="card">
         <div class="ttl">
-          <span>对局历史</span>
-          <span>{{ archives.length ? archives.length + ' 局' : '' }}</span>
+          <span>{{ $t('play.history_title') }}</span>
+          <span>{{ archives.length ? $t('play.history_count', {n: archives.length}) : '' }}</span>
         </div>
         <div class="arch-list">
-          <div v-if="!archives.length" class="empty">暂无历史对局</div>
+          <div v-if="!archives.length" class="empty">{{ $t('play.history_empty') }}</div>
           <div v-for="a in archives" class="arch" @click="openView(a.id)">
             <span>{{ fmtDay(a.ended_at) }}</span>
             <span>{{ a.result }}</span>
-            <span class="muted">{{ a.moves }} 手</span>
+            <span class="muted">{{ $t('play.history_moves', {n: a.moves}) }}</span>
           </div>
         </div>
         <div v-if="viewingId" class="srow">
-          <span class="k">正在回看历史对局</span>
-          <button class="mini" @click="closeView()">返回当前局</button>
+          <span class="k">{{ $t('play.viewing') }}</span>
+          <button class="mini" @click="closeView()">{{ $t('play.back') }}</button>
         </div>
       </div>
     </aside>
@@ -345,17 +345,27 @@
     import { createManager } from './core/manager.js'
     import { createCommands } from './core/commands.js'
 
-    store = createStore({ fs: $mod.$fs })
-    ai = createAI({ ai: $mod.$ai })
-    manager = createManager({ games: GAMES, store, ai })
+    // 存档与会话层的失败都经 notify 报到界面（$message），不再只写控制台。
+    notify = (code, params) => {
+      const p = params || {}
+      if (code === 'archive_format') { $message.warning($t('play.archive_format', p)); return }
+      if (code === 'archive_discarded') { $message.warning($t('play.archive_discarded', p)); return }
+      if (code === 'save_failed') { $message.warning($t('play.save_failed', p)); return }
+      if (code === 'load_failed') { $message.warning($t('play.load_failed', p)); return }
+      if (code === 'push_failed') { $message.warning($t('play.push_failed', p)); return }
+      $message.warning($t('play.notice', p))
+    }
+    store = createStore({ fs: $mod.$fs, notify })
+    ai = createAI({ ai: $mod.$ai, notify })
+    manager = createManager({ games: GAMES, store, ai, notify })
     commands = createCommands({ manager, games: GAMES })
 
     // ===== $data =====
-    gameList = GAMES.map((g) => ({ id: g.id, name: g.name }))
+    gameList = GAMES.map((g) => ({ id: g.id, name: $t(g.nameKey || ('_game.' + g.id + '.name')) }))
     gameId = manager.currentId()
-    gameName = GAMES[0]?.name || ''
+    gameName = $t(GAMES[0]?.nameKey || '_game.gomoku.name')
     phase = 'idle'
-    phaseText = '待开局'
+    phaseText = $t('play.phase_idle')
     seats = []
     seatInfo = {} // seatId → {agentName, model, title}（AI 席位的展示信息）
     acting = []
@@ -369,12 +379,13 @@
 
     seatLabel = (id) => {
       const s = seats.find((x) => x.id === id)
-      return s ? s.name : id
+      if (!s) return id
+      return s.nameKey ? $t(s.nameKey) : (s.name || id)
     }
     // AI 席位显示「agent 名字 · 会话模型」（拿不到时回落短 id）
     seatWho = (s) => {
-      if (s.kind === 'open') return '空位'
-      if (s.kind === 'human') return '人类'
+      if (s.kind === 'open') return $t('play.seat_open')
+      if (s.kind === 'human') return $t('play.seat_human')
       const info = seatInfo[s.id] || {}
       const name = info.agentName || (s.agentId ? s.agentId.slice(0, 8) : 'AI')
       const model = info.model ? info.model.slice(0, 24) : ''
@@ -417,7 +428,7 @@
       archives = s.archives
       moveCount = s.moveCount
       const win = s.winner ? s.seats.find((x) => x.id === s.winner) : null
-      phaseText = s.phase === 'idle' ? '待开局' : s.phase === 'playing' ? '对局中' : win ? `${win.name}胜` : '已结束'
+      phaseText = s.phase === 'idle' ? $t('play.phase_idle') : s.phase === 'playing' ? $t('play.phase_playing') : win ? $t('play.phase_win', {name: win.name}) : $t('play.phase_over')
     }
 
     // ===== 画布布局（按窗口尺寸自适应） =====
@@ -518,7 +529,7 @@
         try {
           manager.current().perform(seatId, res.action, { kind: 'human' })
         } catch (err) {
-          console.warn('play_with_ai move failed:', err)
+          $message.error($t('play.move_failed', {err: String(err?.message || err)}))
         }
       }
     }
@@ -555,7 +566,7 @@
         sync()
         draw()
       } catch (err) {
-        console.warn('play_with_ai claim failed:', err)
+        $message.error($t('play.claim_failed', {err: String(err?.message || err)}))
       }
     }
 

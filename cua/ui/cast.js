@@ -21,6 +21,8 @@ export const ACK_WATCHDOG_MS = 1500;
 export const MAX_DECODE_QUEUE = 2;
 
 const asError = error => error instanceof Error ? error : new Error(String(error || 'CUA cast failed'));
+// castError 生成带稳定 code 的错误：code 供上层判断与本地化，message 保留诊断原文。
+const castError = (code, message, extra = {}) => Object.assign(new Error(message), {code, ...extra});
 const hexByte = value => value.toString(16).padStart(2, '0');
 
 // H264 SPS 的前三个字节是 profile_idc / constraint flags / level_idc。
@@ -131,7 +133,7 @@ export class CuaCast {
       const size = view.getUint32(1);
       const seq = view.getBigUint64(5);
       if (size > MAX_PACKET_BYTES) {
-        this.report(new Error(`Invalid CUA cast packet size: ${size}`));
+        this.report(castError('cast_invalid_packet', `Invalid CUA cast packet size: ${size}`));
         this.buffer = new Uint8Array(0);
         return;
       }
@@ -148,7 +150,7 @@ export class CuaCast {
     try {
       message = JSON.parse(textDecoder.decode(payload));
     } catch (error) {
-      this.report(new Error(`Invalid CUA cast control: ${error.message}`));
+      this.report(castError('cast_invalid_control', `Invalid CUA cast control: ${error.message}`));
       return;
     }
     if (message.type === 'config') {
@@ -168,8 +170,11 @@ export class CuaCast {
       || (message.type === 'session' && message.error);
     if (sessionError) {
       // 只有设备会话失败才让主会话回退截图；单帧解码错误由本类重置并恢复。
-      this.report(Object.assign(new Error(message.error || message.message || 'CUA cast session failed'),
-        {code: 'cua_cast_session'}));
+      // 设备给出的原文作为诊断保留；没有原文时用本包自己的固定文案。
+      const text = message.error || message.message || '';
+      this.report(text
+        ? castError('cua_cast_session', text, {fatal: true})
+        : castError('cast_session_failed', 'CUA cast session failed', {fatal: true}));
     }
   }
 
@@ -179,14 +184,14 @@ export class CuaCast {
     this.pendingAcks.add(entry);
     entry.timer = setTimeout(() => {
       if (this.pendingOutputs.has(entry)) {
-        this.report(new Error('CUA H264 decoder output timed out'));
+        this.report(castError('cast_decode_timeout', 'CUA H264 decoder output timed out'));
         this.resetDecoder();
       } else {
         this.finish(entry);
       }
     }, ACK_WATCHDOG_MS);
     if (payload.length < FRAME_HEADER_BYTES) {
-      this.report(new Error('Invalid CUA cast frame header'));
+      this.report(castError('cast_invalid_frame_header', 'Invalid CUA cast frame header'));
       this.resetDecoder();
       this.finish(entry);
       return;
@@ -223,7 +228,7 @@ export class CuaCast {
     const codec = this.config.codec || this.codec || codecFromAnnexB(au);
     if (!codec) {
       this.metrics.skipped++;
-      this.report(new Error('CUA cast frame has no H264 codec or SPS'));
+      this.report(castError('cast_missing_codec', 'CUA cast frame has no H264 codec or SPS'));
       this.resetDecoder();
       this.finish(entry);
       return;
@@ -255,18 +260,18 @@ export class CuaCast {
         decoder.flush().then(() => {
           if (this.closed || generation !== this.generation) return;
           if (this.metrics.decoded === 0) {
-            this.report(Object.assign(new Error('CUA H264 decoder flush completed without a decoded frame'),
-              {code: 'cua_cast_session'}));
+            this.report(castError('cast_flush_empty', 'CUA H264 decoder flush completed without a decoded frame',
+              {fatal: true}));
           }
         }, error => {
           if (this.closed || generation !== this.generation) return;
-          this.report(Object.assign(new Error(error?.message || String(error)),
-            {code: 'cua_cast_session', cause: error}));
+          this.report(castError('cast_flush_failed', error?.message || String(error), {fatal: true, cause: error}));
         });
       }
     } catch (error) {
       if (generation === undefined || generation === this.generation) {
-        this.report(error);
+        // 解码器配置失败已经带自己的 code；其它解码异常统一归到 decode_failed。
+        this.report(error?.code ? error : castError('cast_decode_failed', error?.message || String(error), {cause: error}));
         this.resetDecoder();
       }
       this.finish(entry);
@@ -281,7 +286,7 @@ export class CuaCast {
       output: videoFrame => this.receiveOutput(videoFrame, generation),
       error: error => {
         if (this.closed || generation !== this.generation) return;
-        this.report(error);
+        this.report(castError('cast_decode_failed', error?.message || String(error), {cause: error}));
         this.resetDecoder();
       },
     });
@@ -301,7 +306,7 @@ export class CuaCast {
       });
     } catch (error) {
       // 解码器根本不支持该 H.264 profile/尺寸，继续等 IDR 也不会恢复。
-      throw Object.assign(new Error(error?.message || String(error)), {code: 'cua_cast_session', cause: error});
+      throw castError('cast_decoder_config_failed', error?.message || String(error), {fatal: true, cause: error});
     }
     return decoder;
   }
@@ -353,7 +358,7 @@ export class CuaCast {
       }
     } catch (error) {
       if (!this.closed && generation === this.generation) {
-        this.report(error);
+        this.report(castError('cast_draw_failed', error?.message || String(error), {cause: error}));
         this.resetDecoder();
       }
     } finally {

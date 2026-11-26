@@ -127,7 +127,7 @@ export class BrowserDirectory {
     const connection = this.connections.get(this.hostId);
     if (!row || !connection) return this.rows;
     try {
-      if (connection.closed) throw new Error('device is not connected');
+      if (connection.closed) throw new Error('device_not_ready');
       const pages = await this.listPages(this.hostId);
       if (this.closed || generation !== this.generation) return this.rows;
       row.pages = pages;
@@ -145,7 +145,7 @@ export class BrowserDirectory {
   // listPages 读当前设备页面标签（CDP 的 Target 域）。
   async listPages(hostId) {
     const connection = this.connections.get(hostId);
-    if (!connection) throw new Error('device is not connected');
+    if (!connection) throw new Error('device_not_ready');
     const targets = await browserCall(connection, 'targets', {});
     const infos = (targets && targets.targetInfos) || [];
     return infos
@@ -519,7 +519,12 @@ export class BrowserSession {
     this.viewer = null;
     this.viewerConnection = null;
     this.closed = false;
+    // 路由激活状态：页面被缓存停用（route deactive）时，轮询、重连与画面流
+    // 都要停下来，恢复时再按当前状态接回来。默认 true：不接页面生命周期的
+    // 调用方保持旧行为（页面会显式驱动 setActive）。
+    this.active = true;
     this.timer = null;
+    this.pollInterval = 3000;
     // 可见性：null = 还没探过（不拦流），true/false = 平台窗口当前可见。
     this.visible = null;
     this.viewObserver = null;
@@ -664,6 +669,38 @@ export class BrowserSession {
     this.syncViewer();
   }
 
+  // setActive 跟随页面路由的 active/deactive：
+  // 停用（缓存路由被切走、标签页隐藏）时不再轮询设备、不再重连、不再占着设备
+  // 的画面流；恢复时按当前 document 与 [data-view-visible] 状态接回来。
+  //
+  // 设备连接的所有权在公共连接器（<widgets-host-connector>）上：连接器停用时
+  // 自己关连接，恢复时重新交付一条新连接。这里只管自己的轮询、流与重连。
+  setActive(active) {
+    if (this.closed) return;
+    this.active = !!active;
+    if (this.active) this.resumeActive();
+    else this.suspendActive();
+  }
+
+  resumeActive() {
+    if (this.closed || !this.active) return;
+    this.startPolling(this.pollInterval);
+    // 连接器交付新连接后会重新走 connectDevice → 刷新 targets → 同步画面；
+    // 这里先同步一次：连接还活着时（例如只是文档重新可见）画面立刻回来。
+    this.syncViewer();
+  }
+
+  suspendActive() {
+    this.stopPolling();
+    this.cancelReconnect();
+    this.stopViewer();
+  }
+
+  cancelReconnect() {
+    if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
+    this.reconnectAttempt = 0;
+  }
+
   // 可见性：标签页隐藏（document.hidden）或平台窗口被隐藏/最小化
   // （窗口盒子上的 data-view-visible=false）时，都不该占着设备的画面流。
   //
@@ -689,7 +726,8 @@ export class BrowserSession {
 
   syncViewer() {
     const connection = this.connection();
-    if (!this.canvas || !keyboardReady(this) || !connection) { this.stopViewer(); return; }
+    // 路由停用时不占着设备的画面流；连接已被连接器释放（closed）也不开新流。
+    if (!this.active || !this.canvas || !keyboardReady(this) || !connection || connection.closed) { this.stopViewer(); return; }
     // 看不见就不占着设备的画面流（可见性恢复时自己接回来）。
     if (this.visible === false) { this.stopViewer(); return; }
     // 没有选中页（全部标签已关）不开流：设备不该对着死页面推帧。
@@ -706,7 +744,8 @@ export class BrowserSession {
 
   // scheduleReconnect 流断了自己接回来：退避 1s / 2s / 4s，不等下一轮轮询。
   scheduleReconnect() {
-    if (this.closed || this.reconnectTimer) return;
+    // 路由停用期间不安排重连：恢复时由 resumeActive 重新建流。
+    if (this.closed || !this.active || this.reconnectTimer) return;
     const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_MIN_MS * Math.pow(2, this.reconnectAttempt));
     this.reconnectAttempt++;
     this.reconnectTimer = setTimeout(() => {
@@ -792,7 +831,7 @@ export class BrowserSession {
 
   async call(tool, args, hostId = this.state.selectedHostId) {
     const connection = this.connection(hostId);
-    if (!connection) throw new Error('device is not connected');
+    if (!connection) throw new Error('device_not_ready');
     return browserCall(connection, tool, args);
   }
 
@@ -943,20 +982,29 @@ export class BrowserSession {
     });
   }
 
+  // startPolling 定时刷新设备页面清单与对话框状态。轮询只在路由激活时跑：
+  // 停用后连设备都不碰，恢复后重新开始。
   startPolling(interval = 3000) {
+    this.pollInterval = interval;
+    if (this.closed || !this.active || this.timer) return;
     const tick = async () => {
-      if (this.closed) return;
+      this.timer = null;
+      if (this.closed || !this.active) return;
       await this.refresh().catch(() => {});
-      if (this.closed) return;
+      if (this.closed || !this.active) return;
       this.timer = setTimeout(tick, interval);
     };
     this.timer = setTimeout(tick, interval);
   }
 
+  stopPolling() {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+  }
+
   dispose() {
     this.closed = true;
-    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
-    if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
+    this.stopPolling();
+    this.cancelReconnect();
     if (this.viewObserver) { this.viewObserver.disconnect(); this.viewObserver = null; }
     if (this.onVisibility) {
       document.removeEventListener('visibilitychange', this.onVisibility);

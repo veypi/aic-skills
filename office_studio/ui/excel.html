@@ -58,6 +58,8 @@
 
 <script setup>
   import { pushRecent } from './recent.js'
+  import { routeTask as parseRouteTask, routeKey as makeRouteKey } from './fs_paths.js'
+  import { saveDocument } from './save_tx.js'
 
   // ===== 界面状态 =====
   ready = false
@@ -158,10 +160,14 @@
           await ensureEngine()
         }
         modRef.createBlankWorkbook(univerRef) // 引擎默认无单位：显式创建空白工作簿
-        file_path = p
-        is_new = true
-        status_text = '新建（未保存）：' + nameOf(p)
-        return { ok: true, path: p, created: true }
+        // 新建即落盘：写一份有效的空工作簿到选定路径，再把它当作当前文档。
+        const blank = await modRef.exportWorkbookToBlob(apiRef, nameOf(p))
+        const created = await $mod.$fs.writeFile(p, blank)
+        file_path = created.path || p
+        is_new = false
+        pushRecent(file_path, nameOf(file_path))
+        status_text = '已新建 ' + nameOf(file_path)
+        return { ok: true, path: file_path, created: true }
       }
       const r = await $mod.$fs.readFile(p)
       if (r && r.ok === false) throw new Error(r.message || '读取失败')
@@ -175,7 +181,7 @@
       } catch (e) { head = 'read-err' }
       last_diag = JSON.stringify({ path: p, tree: r && r.path, ctype: typeof content, ctor: content && content.constructor && content.constructor.name, isBlob, blobSize: blob.size, mime: r && r.mime, size: r && r.size, dir: !!(r && r.dir), head })
       const name = nameOf(r.path || p)
-      if (!/\.xls$/i.test(name) && (blob.size < 4 || head.slice(0, 5) !== '50 4b')) {
+      if (blob.size < 4 || head.slice(0, 5) !== '50 4b') {
         throw new Error('不是有效的 xlsx（zip 头缺失）｜' + last_diag)
       }
       const f = new File([blob], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
@@ -195,15 +201,32 @@
     }
   }
 
-  const saveNow = async () => {
+  // 保存事务：先写成功再切换当前路径；写失败保留原路径与原状态。
+  const saveNow = async (opts = {}) => {
     if (!file_path) throw new Error('未打开文件（可先 open <fs 路径>）')
     if (!apiRef) throw new Error('编辑器未就绪')
-    const blob = await modRef.exportWorkbookToBlob(apiRef, nameOf(file_path))
-    const written = await $mod.$fs.writeFile(file_path, blob)
+    const target = opts.path || file_path
+    const blob = await modRef.exportWorkbookToBlob(apiRef, nameOf(target))
+    const result = await saveDocument({
+      fs: $mod.$fs,
+      currentPath: file_path,
+      targetPath: target,
+      content: blob,
+      force: opts.force === true,
+      exists: async (path) => {
+        try {
+          const info = await $mod.$fs.stat(path)
+          return !!(info && info.ok !== false && !info.dir)
+        } catch (e) { return false }
+      },
+      confirm: async (path) => await $message.confirm('目标已存在，覆盖？' + path),
+    })
+    if (!result.ok) return result
     const created = is_new
+    file_path = result.path
     is_new = false
-    pushRecent(written.path || file_path, nameOf(written.path || file_path))
-    status_text = '已保存 ' + nameOf(written.path || file_path) + '（' + blob.size + ' B）'
+    pushRecent(file_path, nameOf(file_path))
+    status_text = '已保存 ' + nameOf(file_path) + '（' + blob.size + ' B）'
     return { ok: true, path: file_path, size: blob.size, created }
   }
 
@@ -218,7 +241,7 @@
 
   onOpen = async () => {
     try {
-      const f = await $mod.$fs.pickFiles({ accept: ['.xlsx', '.xls'] })
+      const f = await $mod.$fs.pickFiles({ accept: ['.xlsx'] })
       last_pick = f ? JSON.stringify({ path: f.path, name: f.name, size: f.size, mime: f.mime, kind: f.kind }) : '(取消)'
       if (!f) return
       await openPath(f.path)
@@ -286,32 +309,22 @@
           else throw new Error('set_cell: value or formula required')
           return { ok: true, cell }
         } },
-      { name: 'save', desc: '把当前工作簿写回打开时的 /fs 路径（xlsx）',
-        help: 'win(id).save({path?})；path 可选，用于另存',
-        handler: async (data) => {
-          if (data?.path) file_path = data.path
-          return await saveNow()
-        } },
+      { name: 'save', desc: '保存当前工作簿；不传 path 写回原路径，传 path 为另存（失败保留原路径）',
+        help: 'win(id).save({path?, force?})；path 可选，用于另存',
+        handler: async (data) => await saveNow({ path: data?.path, force: data?.force === true }) },
     ],
   }
 
   // ===== 路由参数（单值 query.url；new=1 = 新建模式）=====
   // 注意：本页路由 /skills/cloud/{skill_id}/excel 的通配段会把 "excel" 落到
-  // $router.params.path，那不是文件参数——只认 query.url，且做 fs 形态校验。
-  // fs 路径第二段只有 page/cloud 两个保留词，其余都是设备 host id（不校验形态与长度）。
-  const looksLikeFsPath = (p) => {
-    const m = /^\/(?:fs\/)?([^/]+)\//.exec(String(p || ''))
-    return !!m && m[1] !== 'cloud' && m[1] !== 'page'
-  }
-  const routeTask = () => {
-    const p = String(($router.query && $router.query.url) || '')
-    if (!p || !looksLikeFsPath(p)) return null
-    return { path: p, newFile: String(($router.query && $router.query.new) || '') === '1' }
-  }
+  // $router.params.path，那不是文件参数——只认 query.url。
+  // 路径形态判定统一走 fs_paths.js：/fs 引用、cloud/page 树路径、任意形态的
+  // host 段都接受（解码与端校验交给 $fs），不再自写首段排除规则。
+  const routeTask = () => parseRouteTask(($router.query && $router.query.url) ? $router.query : null)
   applyRoute = async () => {
     const task = routeTask()
     if (!task) return
-    const key = task.path + '|' + task.newFile
+    const key = makeRouteKey(task)
     if (key === _last_route) return
     _last_route = key
     const seq = ++_route_seq

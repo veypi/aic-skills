@@ -16,12 +16,12 @@
       "excel": {
         "page": "excel",
         "name": "Office Studio Excel",
-        "match": {"extensions": ["xlsx", "xls"]}
+        "match": {"extensions": ["xlsx"]}
       },
       "word": {
         "page": "word",
         "name": "Office Studio Word",
-        "match": {"extensions": ["docx", "doc"]}
+        "match": {"extensions": ["docx"]}
       }
     }
   }

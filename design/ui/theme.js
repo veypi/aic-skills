@@ -6,7 +6,10 @@ export function normalizeHex(value) {
   const raw = String(value || '').trim().replace(/^#/, '')
   if (/^[0-9a-f]{3}$/i.test(raw)) return '#' + raw.split('').map(char => char + char).join('').toUpperCase()
   if (/^[0-9a-f]{6}$/i.test(raw)) return '#' + raw.toUpperCase()
-  throw new Error('需要 #RGB 或 #RRGGBB 颜色值')
+  // 稳定错误码：界面层按 code 翻译成用户文案（纯函数不依赖 i18n）
+  const error = new Error('INVALID_HEX: expected #RGB or #RRGGBB')
+  error.code = 'INVALID_HEX'
+  throw error
 }
 
 function channels(hex) {

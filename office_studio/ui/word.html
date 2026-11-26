@@ -155,6 +155,8 @@
 
 <script setup>
   import { pushRecent } from './recent.js'
+  import { routeTask as parseRouteTask, routeKey as makeRouteKey } from './fs_paths.js'
+  import { saveDocument } from './save_tx.js'
 
   // ===== 界面状态 =====
   ready = false
@@ -346,15 +348,20 @@
         const ab = await loadBlankBytes()
         await reviewRef.loadBytes(ab)
         selRef = null
-        file_path = p
-        is_new = true
-        _disk_hash = ''
+        // 新建即落盘：写一份有效的空文档到选定路径，再把它当作当前文档。
+        const bytes = await reviewRef.exportBytes()
+        const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
+        const created = await $mod.$fs.writeFile(p, blob)
+        file_path = created.path || p
+        is_new = false
+        _disk_hash = await sha256Hex(bytes)
         _saved_seq = reviewRef.doc._seq
         _load_seq += 1
+        pushRecent(file_path, nameOf(file_path))
         refreshSel()
         await refreshRevisions()
-        status_text = '新建（未保存）：' + nameOf(p)
-        return { ok: true, path: p, created: true }
+        status_text = '已新建 ' + nameOf(file_path)
+        return { ok: true, path: file_path, created: true }
       }
       const r = await $mod.$fs.readFile(p)
       if (r && r.ok === false) throw new Error(r.message || '读取失败')
@@ -397,9 +404,10 @@
   const saveNow = async (opts = {}) => {
     if (!reviewRef || !reviewRef.doc.loaded) throw new Error('未打开文件（可先 open <fs 路径>）')
     if (!file_path) throw new Error('无保存路径')
-    // 保存前冲突检测：磁盘内容与打开/上次保存时不一致 → 拒绝覆盖（save({force:true}) 可跳过）
-    if (!is_new && !opts.force) {
-      let conflict = false
+    const target = opts.path || file_path
+    // 外部修改检测始终针对“打开时的原文件”，不能拿另存目标去比。
+    let conflict = false
+    if (!is_new && target === file_path && !opts.force) {
       try {
         const r2 = await $mod.$fs.readFile(file_path)
         if (r2 && r2.ok !== false) {
@@ -409,20 +417,34 @@
           conflict = !!_disk_hash && h2 !== _disk_hash
         }
       } catch (e) { conflict = false }
-      if (conflict) {
-        throw new Error('文件已被外部修改（磁盘与打开时不一致）。如确认覆盖请用 save({force:true})，或重新打开该文件')
-      }
     }
     const bytes = await reviewRef.exportBytes()
     const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
-    const written = await $mod.$fs.writeFile(file_path, blob)
+    // 事务式写入：先写成功再切换当前路径，失败保留原路径与原状态。
+    const result = await saveDocument({
+      fs: $mod.$fs,
+      currentPath: file_path,
+      targetPath: target,
+      content: blob,
+      force: opts.force === true,
+      sourceChanged: conflict,
+      exists: async (path) => {
+        try {
+          const info = await $mod.$fs.stat(path)
+          return !!(info && info.ok !== false && !info.dir)
+        } catch (e) { return false }
+      },
+      confirm: async (path) => await $message.confirm('目标已存在，覆盖？' + path),
+    })
+    if (!result.ok) return result
     _disk_hash = await sha256Hex(bytes)
     _saved_seq = reviewRef.doc._seq
     _save_seq += 1
     const created = is_new
+    file_path = result.path
     is_new = false
-    pushRecent(written.path || file_path, nameOf(written.path || file_path))
-    status_text = '已保存 ' + nameOf(written.path || file_path) + '（' + blob.size + ' B）'
+    pushRecent(file_path, nameOf(file_path))
+    status_text = '已保存 ' + nameOf(file_path) + '（' + blob.size + ' B）'
     return { ok: true, path: file_path, size: blob.size, created }
   }
 
@@ -443,7 +465,7 @@
 
   onOpen = async () => {
     try {
-      const f = await $mod.$fs.pickFiles({ accept: ['.docx', '.doc'] })
+      const f = await $mod.$fs.pickFiles({ accept: ['.docx'] })
       if (!f) return
       await openPath(f.path)
     } catch (e) { status_text = '打开失败：' + String((e && e.message) || e) }
@@ -742,30 +764,20 @@
         await refreshAll()
         return { ok: true, ...r }
       } },
-      { name: 'save', desc: '把当前文档写回打开时的 /fs 路径（docx）；磁盘被外部修改时拒绝覆盖',
+      { name: 'save', desc: '保存当前文档；不传 path 写回原路径，传 path 为另存（失败保留原路径）',
         help: 'win(id).save({path?, force?})；force:true 跳过外部修改检测',
-        handler: async (data) => {
-          if (data?.path) file_path = data.path
-          return await saveNow({ force: data?.force === true })
-        } },
+        handler: async (data) => await saveNow({ path: data?.path, force: data?.force === true }) },
     ],
   }
 
   // ===== 路由参数（单值 query.url；new=1 = 新建模式）=====
-  // fs 路径第二段只有 page/cloud 两个保留词，其余都是设备 host id（不校验形态与长度）。
-  const looksLikeFsPath = (p) => {
-    const m = /^\/(?:fs\/)?([^/]+)\//.exec(String(p || ''))
-    return !!m && m[1] !== 'cloud' && m[1] !== 'page'
-  }
-  const routeTask = () => {
-    const p = String(($router.query && $router.query.url) || '')
-    if (!p || !looksLikeFsPath(p)) return null
-    return { path: p, newFile: String(($router.query && $router.query.new) || '') === '1' }
-  }
+  // 路径形态判定统一走 fs_paths.js：/fs 引用、cloud/page 树路径、任意形态的
+  // host 段都接受（解码与端校验交给 $fs）。
+  const routeTask = () => parseRouteTask(($router.query && $router.query.url) ? $router.query : null)
   applyRoute = async () => {
     const task = routeTask()
     if (!task) return
-    const key = task.path + '|' + task.newFile
+    const key = makeRouteKey(task)
     if (key === _last_route) return
     _last_route = key
     const seq = ++_route_seq

@@ -68,9 +68,9 @@
 - `setup` 只在实例创建时运行一次；普通 `<script>` 在挂载时运行一次；`<script active>` 在首次挂载、缓存路由重新进入和 document 恢复可见时运行；配对使用 `<script deactive>` 停止仅可见时才应运行的动画、轮询或流；`<script dispose>` 做最终释放。
 - 每个 script 块都是独立作用域：一个块里的 `const/let/function` 不能被另一个块读取；跨块共享走 `$data`（setup 裸赋值）、`$mod` 或导入模块。监听、定时器、observer 和外部句柄用 `$scope.addCleanup` 等实例拥有机制收尾。
 - vhtml 的 active 只覆盖路由和 **document** 可见性，不自动知道 OS 窗口被最小化/隐藏。设备流、画面刷新等昂贵工作还要观察最近的 `[data-view-visible]` 宿主（MutationObserver + `visibilitychange`），不可见时停止，恢复时重启，并在 dispose 断开 observer。
-- 路由参数驱动的装载放进 `<script active>`，每次激活读取当前 `$router.query`；页内持续监听再配 `$router.onChange`。用 `url|case|new` 之类的路由 key 防重，不把参数快照藏在只执行一次的初始化里。
+- 路由参数驱动的装载放进 `<script active>`：每次激活重新读取当前 `$router.params`/`$router.query` 并幂等装载（可重复执行），用 `url|case|new` 之类的路由 key 防重，失败时清 key 让下次激活重试；不把参数快照藏在只执行一次的初始化里。
 
-**`active` 与 `onChange` 都必须保留，不能互相替代**：`active` 覆盖首次挂载、缓存页重新进入和恢复可见；页面已经 active 时，从 `?url=A` 原地切到 `?url=B` 属于 query-only 变化，不会重新激活，只能由 `onChange` 捕获。不要在 `setup` 或普通 `<script>` 中只调用一次装载函数。标准模板：
+**一般页面不需要 `$router.onChange`**：进入页面（含带不同 path/query 的缓存页再进入）必然触发 `active`，在 active 里读参数即可覆盖路由变化；页内参数切换用组件状态 + `setQuery`/`setParams` 驱动，不用路由监听。`onChange` 接口保留给路由级基础设施（如宿主回写窗口 URL），不作页面数据装载手段。不要在 `setup` 或普通 `<script>` 中只调用一次装载函数。标准模板：
 
 ```html
 <script setup>
@@ -90,9 +90,6 @@
       $message.error(String(error?.message || error))
     }
   }
-</script>
-<script>
-  $scope.addCleanup($router.onChange(() => { initPage() }))
 </script>
 <script active>
   initPage()

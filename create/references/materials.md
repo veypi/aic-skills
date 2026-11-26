@@ -10,7 +10,7 @@
 | --- | --- |
 | `$fs` | 统一文件树：`readFile(path)`、`writeFile(path, content)`、`list(path)`、`stat(path)`、`mkdir(path)`、`remove(path)`、`move(src, dst)`；`pickFiles(options)` 弹选择器、`pickSavePath(options)` 只选路径（再自己 writeFile）、`resolve(path)` 取媒体 lease（用完 `close()`）、`transfer(src, dst)` 跨端复制 |
 | `$auth` | 用户/会话身份：`$auth.users.get(id)`（同步返回响应式对象）、`$auth.user` |
-| `$ai` | agent 与会话：`$ai.agents.get(id)`、`await $ai.agents.load(id, {force:true})`、`$ai.open({agentId})` |
+| `$ai` | agent 与会话：`$ai.agents.get(id)`、`await $ai.agents.load(id, {force:true})`、`$ai.conversations.peek({sessionId})`、`await $ai.conversations.load({agentId, sessionId})`、`$ai.conversations.query({agentId})`、`$ai.messages.get({sessionId})`、`$ai.open({agentId})`（无头会话客户端）。**会话资源叫 `conversations`，不叫 `sessions`** |
 | `$hosts` | 设备连接：`await $hosts.openTools(hostId)` 得到连接句柄，`execCall(script, {stdin})` 调设备命令，用完 `close()`；设备停用抛 `permission_denied`，离线抛 `unreachable` |
 | `$os` | 窗口与打开协议：`$mod.$os.open(url)` 打开应用或 `/fs/...` 文件；不要直接用包内绝对链接跳出去 |
 | `$skills` | 技能目录（查自己的/广场的技能） |
@@ -55,6 +55,7 @@ exec 会话身份。自动身份注入只承诺 `/skills/cloud/{skill_id}/api/..
 
 - 页面在 `<script setup>` 里声明 `pageDesc`（`desc` + `commands[]`）。
 - AI 用 `return await commands()` 发现业务函数，用 `await win(id).command(data)` 调用；handler 签名为 `(data, ctx)`，直接返回对象、数组或字符串。
+- handler 的返回值就是**客户端工具结果**：平台把它写回该次调用的配对结果行，模型下一轮就能看到。同一调用重复提交不重复执行（幂等），handler 要能重入；结果正文为空表示「尚未产出」，别拿它盖掉调用行内容。
 - 同页重复注册由后注册者覆盖；同 session 多标签用 queue 单次投递；子会话沿用父会话通道。
 - 页面/云端/UI **都不接入 MCP 协议**——MCP 只在设备侧。
 
@@ -77,7 +78,8 @@ if (pick) { text = await readText(pick.path) }
 const target = await $mod.$fs.pickSavePath({ name: current || 'a.md', ext: '.md', start: dir })
 if (target) await $mod.$fs.writeFile(target.path, text)
 
-// 仅用户明确要求浏览器下载时使用；默认导出应先经 $fs.pickSavePath 选择位置并 writeFile。
+// 一次性交付给外部软件的成品（3D 打印文件、成片等）可直接浏览器下载；
+// 需要继续在平台里加工的产物才经 $fs.pickSavePath 选择位置并 writeFile。
 saveBlob = (name, blob) => {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)

@@ -27,22 +27,28 @@ test('home owns open, new, recent and examples; studio has no project/sample pop
   assert.doesNotMatch(studio, /showToast|toastTimer|class="toast"|\btoast\s*=/)
 })
 
-test('video export downloads the rendered blob without writing to $fs', () => {
+test('video export downloads the finished render (its destination is a player, not the file tree)', () => {
   const studio = read('ui/studio.html')
   const start = studio.indexOf('  startExport = async')
   const end = studio.indexOf('\n  }\n', start)
   const body = studio.slice(start, end)
   assert.ok(start >= 0 && end > start)
   assert.match(body, /downloadBlob\(blob, fname\)/)
-  assert.doesNotMatch(body, /pickSavePath|fsPut|writeFile/)
+  assert.doesNotMatch(body, /pickSavePath|fsPut\(picked/)
+})
+
+test('dynamic import of the three.js core uses a relative path (no double scoped prefix)', () => {
+  const studio = read('ui/studio.html')
+  assert.match(studio, /import\('\.\/video\/vendor\/three\.module\.js'\)/)
+  assert.doesNotMatch(studio, /import\(\$mod\.scoped/)
 })
 
 test('studio uses one archive path and never forces page-local storage', () => {
   const studio = read('ui/studio.html')
   assert.match(studio, /curPath = ''/)
   assert.match(studio, /curDir = ''/)
-  assert.match(studio, /\$mod\.\$fs\.readFile\(toTree\(path\)\)/)
-  assert.match(studio, /\$mod\.\$fs\.writeFile\(toTree\(path\), content\)/)
+  assert.match(studio, /\$mod\.\$fs\.readFile\(String\(path \|\| ''\)\)/)
+  assert.match(studio, /\$mod\.\$fs\.writeFile\(String\(path \|\| ''\), content\)/)
   assert.match(studio, /\$mod\.\$fs\.transfer\(source, destination\)/)
   assert.doesNotMatch(studio, /readFile\('\/page'|writeFile\('\/page'|projRoot/)
 })

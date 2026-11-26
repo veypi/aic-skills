@@ -362,7 +362,8 @@ test('unsupported decoder configuration is a session failure, not an endless IDR
   f.world.configureError = new Error('unsupported avc profile');
   f.frame(1, {idr: true, au: concat(SPS, IDR)});
   assert.equal(f.world.errors.length, 1);
-  assert.equal(f.world.errors[0].code, 'cua_cast_session');
+  assert.equal(f.world.errors[0].code, 'cast_decoder_config_failed');
+  assert.equal(f.world.errors[0].fatal, true);
   assert.match(f.world.errors[0].message, /unsupported avc profile/);
   assert.deepEqual(f.acks(), [1n]);
 });
@@ -374,6 +375,46 @@ test('startup flush exposes a decoder that returns no frame', async t => {
   await tick();
   assert.equal(f.world.flushes, 1);
   assert.equal(f.world.errors.length, 1);
-  assert.equal(f.world.errors[0].code, 'cua_cast_session');
+  assert.equal(f.world.errors[0].code, 'cast_flush_empty');
+  assert.equal(f.world.errors[0].fatal, true);
   assert.match(f.world.errors[0].message, /without a decoded frame/);
+});
+
+// 自有错误必须带稳定 code：页面靠 code 选本地化文案，诊断原文留在 message 里。
+test('self-generated cast errors carry stable codes', t => {
+  const f = fixture(t);
+  const huge = new Uint8Array(13);
+  const hugeView = new DataView(huge.buffer);
+  hugeView.setUint8(0, 1);
+  hugeView.setUint32(1, 32 * 1024 * 1024);
+  hugeView.setBigUint64(5, 1n);
+  f.receive(huge);
+  assert.equal(f.world.errors.at(-1).code, 'cast_invalid_packet');
+
+  f.receive(packet(2, 0, new TextEncoder().encode('{not json')));
+  assert.equal(f.world.errors.at(-1).code, 'cast_invalid_control');
+
+  f.receive(packet(1, 1, new Uint8Array(3)));
+  assert.equal(f.world.errors.at(-1).code, 'cast_invalid_frame_header');
+
+  f.frame(2, {idr: true, au: DELTA});
+  assert.equal(f.world.errors.at(-1).code, 'cast_missing_codec');
+});
+
+test('a decoder that never outputs reports a stable timeout code', t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const f = fixture(t);
+  f.frame(1, {idr: true, au: concat(SPS, IDR)});
+  t.mock.timers.tick(ACK_WATCHDOG_MS + 1);
+  assert.equal(f.world.errors.at(-1).code, 'cast_decode_timeout');
+});
+
+// 设备侧的会话错误保留上游原文（不硬翻），但仍然带稳定 code 与 fatal 标记。
+test('an upstream session error keeps its diagnostic text and stays fatal', t => {
+  const f = fixture(t);
+  f.receive(control({type: 'error', scope: 'session', error: 'capture stopped'}));
+  assert.equal(f.world.errors.length, 1);
+  assert.equal(f.world.errors[0].code, 'cua_cast_session');
+  assert.equal(f.world.errors[0].fatal, true);
+  assert.match(f.world.errors[0].message, /capture stopped/);
 });

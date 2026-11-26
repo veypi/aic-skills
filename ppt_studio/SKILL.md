@@ -2,7 +2,7 @@
 name: ppt_studio
 version: 1.0.8
 nickname: PPT 工坊
-description: 幻灯片工作室：以本地 /ppt/ JSON 文件驱动的方式创建、编辑、预览与全屏演示 PPT，支持逐页语音讲解脚本
+description: 幻灯片工作室：以用户选择的 $fs 文件（JSON 主存档）驱动创建、编辑、预览与全屏演示 PPT，支持逐页语音讲解脚本
 keywords: [ppt, slides, 幻灯片, 演示, 演讲, 讲解, deck, 演示文稿]
 icon: fa-solid fa-person-chalkboard
 ---
@@ -11,33 +11,33 @@ icon: fa-solid fa-person-chalkboard
 
 ## 是什么
 
-幻灯片工作台：零依赖 headless 引擎（ppt.js）+ 内置样例 + 本地 `/ppt/` 文件存储。
+幻灯片工作台：零依赖 headless 引擎（ppt.js）+ 内置样例 + 统一 `$fs` 文件存储（云端 / 浏览器本地 / 主机三端同构）。
 页面负责渲染、编辑、预览与全屏演示；**内容由你直接读写 JSON 文件完成**，不经过指令传大段内容。
 
 ## 操作方式
 
 1. 打开页面：page exec 中 `const opened = await open({url: '/skills/cloud/{skill_id}'})`（`skill_id` 取自 skill 列表；`url_prefix` 同前缀，用于资源与 API）
 2. 探测指令：使用 `open` 返回的 `events` 查看 `ppt_*`；需要重新查看时 `return await commands()`
-3. 内容创建/修改：用 **fs 工具（_host=page）** 直接读写 `/ppt/...` 路径（与页面同一本地存储）：
-   - 每套 PPT 一个目录，核心文件固定 `index.json`，如 `/ppt/产品发布会/index.json`
+3. 内容创建/修改：用 **fs 工具（_host=page）** 直接读写 `$fs` 路径（与页面同一文件树）：
+   - 每套 PPT 一个目录，核心文件固定 `index.json`，如 `/u/{uid}/ppt/产品发布会/index.json`（可放在任意 `$fs` 位置）
    - 页数多时用分页拆分：`slides` 数组写相对引用字符串（如 `"slides/slide_1.json"`），每页一个 `slides/slide_N.json`（**推荐**，改一页只动一个文件）
    - JSON 一律 2 空格缩进展开，方便后续按行阅读与 edit 精确修改
    - 图片：元素 `src` 写**相对 json 的路径**（如 `image/cover.png`，放同级 `image/` 子目录）；也支持 http(s) URL、dataURI 与 `svg` 元素内联 markup。**禁止 base64 大体积图片内嵌**；无云→页二进制搬运通道，网络配图直接用 URL 引用或 svg 示意
-4. 页面操作（打开、播放、状态查询）在 `exec _host=page` 的 async JS 函数体里走 `win(opened.win_id).command(data)`，例如 `await win(opened.win_id).ppt_open({path: '/ppt/x/index.json'})`
+4. 页面操作（打开、播放、状态查询）在 `exec _host=page` 的 async JS 函数体里走 `win(opened.win_id).command(data)`，例如 `await win(opened.win_id).ppt_open({path: '/fs/cloud/u/{uid}/ppt/x/index.json'})`
 5. 写完文件页面**不会自动感知**：调用 `ppt_open`（刷新打开）或 `ppt_run`（播放）让页面更新
 
 典型流程（用户说「做一个关于 X 的 PPT」）：
 
 1. （可选）`web` 搜索核实关键数据与事实，引用真实数据，不要编造数字
-2. fs 写入 `/ppt/x-主题/index.json`（≤12 页，推荐分页拆分）
-3. `await win(opened.win_id).ppt_run({path: '/ppt/x-主题/index.json'})` 播放展示，或 `ppt_open({path})` 仅在编辑态打开
+2. fs 写入 `/u/{uid}/ppt/x-主题/index.json`（≤12 页，推荐分页拆分）
+3. `await win(opened.win_id).ppt_run({path: '/fs/cloud/u/{uid}/ppt/x-主题/index.json'})` 播放展示，或 `ppt_open({path})` 仅在编辑态打开
 4. 一两句话向用户总结；播放后提醒用户按 Esc 退出
 
 修改现有 PPT：fs 读取对应 json → 修改 → fs 写回 → `ppt_open`（若它正是当前文档，调用后页面即刷新）。
 用户说「来个样例」：`ppt_case({id?})` 让样例出现在页面，再 `ppt_run()` 播放。
 
 内置样例（cases）：静态模板，位于包内 `ui/cases/`（清单 `ui/cases/cases.json`）。
-样例**只读**——页面不会自动保存对样例的编辑。要持久化：用户在页面点「存入本地」按钮，或你 fs 读样例 json → 修改 → 写入 `/ppt/` → `ppt_open`。
+样例**只读**——页面不会自动保存对样例的编辑。要持久化：用户在页面点「存入本地」（会选保存位置），或你 fs 读样例 json → 修改 → 写入 `$fs` → `ppt_open`。
 **不要用 fs 写包内样例路径**修改样例。
 
 ## 指令表
@@ -47,13 +47,13 @@ handler 接收 `(data, ctx)` 并直接返回原生对象；失败抛出带原因
 | 指令 | 说明 | 参数 | 返回 |
 | --- | --- | --- | --- |
 | `ppt_status` | 页面与当前文档状态（**唯一在未就绪时也可调用**） | 无 | `{ok, ready, mode, presenting, current, current_kind, current_case, title, slide_count}` |
-| `ppt_list` | 列出 `/ppt/` 下 PPT 文件与内置样例 | 无 | `{ok, current, current_kind, current_case, files:[{path,size,mod_time}], cases:[{id,title,desc,slides,default}]}`；`current_kind` = `session`（本地文件）/ `case`（样例） |
-| `ppt_open` | 打开 `/ppt/` 下指定文档（成为当前文档，编辑态） | `{path}`（限 `/ppt/` 根下） | `{ok, path, title, slide_count}` |
+| `ppt_list` | 列出内置样例（文件清单由平台文件管理器负责） | 无 | `{ok, current, current_kind, current_case, cases:[{id,title,desc,slides,default}]}`；`current_kind` = `session`（用户文件）/ `case`（样例） |
+| `ppt_open` | 打开指定文档（任意 `$fs` 位置，成为当前文档，编辑态） | `{path}`（`/fs` 引用或树路径） | `{ok, path, title, slide_count}` |
+| `open` | 平台 opener 入口：打开 `/fs` 路径的文档 | `{url, paths?}` | `{ok, path, title, slide_count}` |
 | `ppt_case` | 打开内置样例（只读模板） | `{id?}`，省略=默认样例 | `{ok, id, title, slide_count}` |
 | `ppt_run` | 全屏演示 / 演讲模式 | `{path?, index?, script?}`；index 仅无 script 时使用；script 是讲解脚本数组 | `{ok, presenting, start, total, path}`；带 script 时额外 `{script, voiced, skipped}` |
 | `ppt_stop` | 退出全屏演示 | 无 | `{ok, presenting:false}` |
-| `ppt_new` | 新建空白 PPT（`{name}/index.json` 拆分结构，创建后立即打开） | `{name, title?}` | `{ok, path, slide_count}` |
-| `ppt_delete` | 删除文档所在**整个目录**（含 json 与 `image/`，**不可恢复**） | `{path}`，传目录内任一文件 | `{ok, deleted}`；删的是当前文档则自动打开另一个或回落默认样例 |
+| `ppt_new` | 新建空白 PPT（`index.json` + `slides/` 拆分结构，创建后立即打开） | `{path?, name?, title?}`；`path` 省略时用默认目录 + `name` | `{ok, path, slide_count}` |
 | `ppt_save` | 立即保存当前文档（样例则先复制为本地文件再保存） | 无 | `{ok, path, forked?}` |
 | `ppt_get` | 当前文档信息 | `{full?}`；full:true 返回完整文档（assets 剥离为 key 列表） | `{ok, path, kind, title, size, slide_count, slides:[每页摘要]}`；读内容优先直接 fs 读 json |
 | `ppt_mode` | 切换页面模式 | `{mode: 'edit' \| 'view'}` | `{ok, mode}` |

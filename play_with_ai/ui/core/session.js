@@ -7,7 +7,7 @@
 //   · 轮次调度由游戏核心决定（game.actors(state)），组件只负责通知与存档；
 //   · 认输/重开/归档等会话级操作也在组件里，与游戏无关。
 
-export function createSession({ game, store, ai, now = () => Date.now() }) {
+export function createSession({ game, store, ai, now = () => Date.now(), notify } = {}) {
   const seatById = new Map(game.seats.map((s) => [s.id, s]))
   const seatName = (id) => (seatById.get(id) ? seatById.get(id).name : id)
 
@@ -49,7 +49,7 @@ export function createSession({ game, store, ai, now = () => Date.now() }) {
 
   function persist() {
     if (!store) return
-    store.save(game.id, doc).catch((e) => console.warn('play_with_ai save failed:', e))
+    store.save(game.id, doc).catch((e) => notify?.('save_failed', {err: String((e && e.message) || e)}))
   }
 
   function onChange(fn) {
@@ -92,12 +92,12 @@ export function createSession({ game, store, ai, now = () => Date.now() }) {
             history: Array.isArray(saved.history) ? saved.history : [],
           }
         } else {
-          console.warn(`play_with_ai: 存档局面结构对不上（${game.id}），已丢弃旧局`)
+          notify?.('archive_discarded', {game: game.id})
         }
       }
     } catch (e) {
-      // 存档坏了也不能让页面起不来：记一笔，按新局继续
-      console.warn('play_with_ai load failed:', e)
+      // 存档坏了也不能让页面起不来：按新局继续，并把原因告知用户
+      notify?.('load_failed', {err: String((e && e.message) || e)})
     }
     ready = Promise.resolve(doc)
     emitChange()
@@ -302,8 +302,8 @@ export function createSession({ game, store, ai, now = () => Date.now() }) {
   // 对局动作不能被通知投递阻塞；但失败必须可见，且不能变成未捕获 rejection。
   function watchNotification(p) {
     Promise.resolve(p).then(ok => {
-      if (ok === false) console.warn('play_with_ai: AI 通知投递失败')
-    }).catch(e => console.warn('play_with_ai: AI 通知投递异常', e))
+      if (ok === false) notify?.('push_failed', {})
+    }).catch(e => notify?.('push_failed', {err: String((e && e.message) || e)}))
   }
 
   async function notify() {

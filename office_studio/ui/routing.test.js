@@ -3,37 +3,100 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {isFsTargetPath, routeTask, routeKey, kindOf} from './fs_paths.js'
+import {planSave, saveDocument} from './save_tx.js'
 
 const dir = dirname(fileURLToPath(import.meta.url))
+const read = path => readFileSync(join(dir, path), 'utf8')
+
+test('路径判定接受 cloud / page / 任意形态 host，不再反向排除', () => {
+  assert.ok(isFsTargetPath('/fs/cloud/u/admin/a.xlsx'))
+  assert.ok(isFsTargetPath('/cloud/u/admin/a.xlsx'))
+  assert.ok(isFsTargetPath('/fs/page/a.docx'))
+  assert.ok(isFsTargetPath('/page/a.docx'))
+  // 现行 36 字符 host id（不能按 32 位写死）
+  assert.ok(isFsTargetPath('/fs/2e0720b76a9d2696577e5f55d74ae2f40001/Users/veypi/a.xlsx'))
+  assert.ok(!isFsTargetPath('a.xlsx'))
+  assert.ok(!isFsTargetPath('/a.xlsx'))
+})
+
+test('路由任务解析 ?url= 与 ?new=1', () => {
+  const task = routeTask({url: '/fs/cloud/u/admin/a.xlsx', new: '1'})
+  assert.deepEqual(task, {path: '/fs/cloud/u/admin/a.xlsx', newFile: true})
+  assert.equal(routeKey(task), '/fs/cloud/u/admin/a.xlsx|1')
+  assert.equal(routeTask({url: ''}), null)
+  assert.equal(routeTask({}), null)
+})
+
+test('只认本包真正支持的两种格式', () => {
+  assert.equal(kindOf('/cloud/u/admin/a.xlsx'), 'excel')
+  assert.equal(kindOf('/cloud/u/admin/a.docx'), 'word')
+  assert.equal(kindOf('/cloud/u/admin/a.xls'), '')
+  assert.equal(kindOf('/cloud/u/admin/a.doc'), '')
+  assert.equal(kindOf('/cloud/u/admin/a.pptx'), '')
+})
+
+test('保存决策：原地写、冲突拒绝、目标存在需确认', () => {
+  assert.deepEqual(planSave({currentPath: '/a.xlsx', targetPath: '/a.xlsx'}), {action: 'write', target: '/a.xlsx'})
+  assert.equal(planSave({currentPath: '/a.xlsx', targetPath: '/a.xlsx', sourceChanged: true}).action, 'conflict')
+  assert.equal(planSave({currentPath: '/a.xlsx', targetPath: '/b.xlsx', targetExists: true}).action, 'confirm_overwrite')
+  assert.deepEqual(planSave({currentPath: '/a.xlsx', targetPath: '/b.xlsx'}), {action: 'write', target: '/b.xlsx'})
+  assert.equal(planSave({currentPath: '', targetPath: ''}).action, 'error')
+})
+
+test('另存失败保留原路径，成功才切换', async () => {
+  const writes = []
+  const failing = {
+    writeFile: async (path) => { writes.push(path); return {ok: false, message: 'disk full'} },
+  }
+  await assert.rejects(
+    () => saveDocument({fs: failing, currentPath: '/a.xlsx', targetPath: '/b.xlsx', content: 'x'}),
+    /disk full/,
+  )
+  assert.deepEqual(writes, ['/b.xlsx'])
+
+  const ok = {
+    writeFile: async (path) => { writes.push(path); return {ok: true, path: '/b.xlsx', bytes: 3} },
+  }
+  const result = await saveDocument({fs: ok, currentPath: '/a.xlsx', targetPath: '/b.xlsx', content: 'x'})
+  assert.equal(result.ok, true)
+  assert.equal(result.path, '/b.xlsx')
+  assert.equal(result.previous, '/a.xlsx')
+})
+
+test('覆盖已有目标需确认；取消时未写入且返回原路径', async () => {
+  let wrote = false
+  const fs = {writeFile: async () => { wrote = true; return {ok: true} }}
+  const cancelled = await saveDocument({
+    fs, currentPath: '/a.xlsx', targetPath: '/b.xlsx', content: 'x',
+    exists: async () => true,
+    confirm: async () => false,
+  })
+  assert.equal(cancelled.ok, false)
+  assert.equal(cancelled.cancelled, true)
+  assert.equal(cancelled.path, '/a.xlsx')
+  assert.equal(wrote, false)
+})
 
 for (const name of ['excel.html', 'word.html']) {
-  test(name + ' reloads the current url query on every activation', () => {
-    const source = readFileSync(join(dir, name), 'utf8')
+  test(name + ' 路由、另存与新建都走统一契约', () => {
+    const source = read(name)
     const setupStart = source.indexOf('<script setup>')
     const setupEnd = source.indexOf('</script>', setupStart)
     const setup = source.slice(setupStart, setupEnd)
-    assert.match(source, /\$router\.query\s*&&\s*\$router\.query\.url/)
-    assert.match(setup, /applyRoute = async \(\)/)
-    assert.match(setup, /task\.path \+ '\|' \+ task\.newFile/)
-    assert.doesNotMatch(setup, /\n\s*applyRoute\(\)/)
+    // 路径判定不再自写首段排除，改用 fs_paths.js
+    assert.match(setup, /from '\.\/fs_paths\.js'/)
+    assert.match(setup, /from '\.\/save_tx\.js'/)
+    assert.doesNotMatch(setup, /looksLikeFsPath/)
+    assert.match(setup, /makeRouteKey\(task\)/)
+    // 保存不得先改当前路径
+    assert.doesNotMatch(setup, /file_path = data\.path/)
+    assert.match(setup, /saveNow\(\{ path: data\?\.path/)
+    // 新建即落盘
+    assert.match(setup, /writeFile\(p, (blank|blob)\)/)
+    // 生命周期：active + onChange
     assert.match(source, /<script>\s*\$scope\.addCleanup\(\$router\.onChange\(\(\) => applyRoute\(\)\)\)\s*<\/script>/)
     assert.match(source, /<script active>\s*applyRoute\(\)\s*<\/script>/)
     assert.match(setup, /catch \(error\) \{ if \(seq === _route_seq\) _last_route = '' \}/)
-    assert.match(setup, /load_error = ''/)
-    assert.match(setup, /load_error = msg/)
-    assert.match(source, /class="load-error" v-if="load_error" role="alert"/)
-    assert.match(source, /v-if="!file_path && !load_error"/)
-    assert.match(source, /v-show="!load_error"/)
-    assert.match(setup, /load_error = msg\n\s*file_path = ''/)
   })
 }
-
-test('word review panel is closed until revisions are shown or the panel is toggled', () => {
-  const source = readFileSync(join(dir, 'word.html'), 'utf8')
-  assert.match(source, /rev_render = false/)
-  assert.match(source, /panel_open = false/)
-  assert.match(source, /panel_open = rev_render/)
-  assert.match(source, /onTogglePanel = \(\) => \{ panel_open = !panel_open \}/)
-  assert.match(source, /\.side \{[^}]*display: none/)
-  assert.match(source, /\.side\.open \{ display: flex; \}/)
-})

@@ -2,7 +2,7 @@
 name: office_studio
 version: 1.0.10
 nickname: Office Studio
-description: Office 文档工作台：打开、编辑、保存真实 office 文件（docx/xlsx/pptx），AI 与用户共用同一编辑器协作。当前已接入 Excel（xlsx 编辑）与 Word（docx 审阅/表格编辑/插图，红字修订），含统一首页（打开/新建 + 共享历史）
+description: Office 文档工作台：打开、编辑、保存真实 office 文件（xlsx/docx），AI 与用户共用同一编辑器协作。当前已接入 Excel（xlsx 编辑）与 Word（docx 审阅/表格编辑/插图，红字修订），含统一首页（打开/新建 + 共享历史）
 keywords: [office, excel, xlsx, word, docx, 表格, 文档, 电子表格, 编辑器, 工作簿, 审阅, 修订, 新建, 首页, 历史, 契约]
 icon: fa-solid fa-file-lines
 ---
@@ -21,7 +21,7 @@ Office 文件工作台：在平台窗口里打开真实 office 文件（**零复
 ## 页面与导航
 
 - 首页 → 点击文件（或新建）→ **同窗导航**进入对应编辑器（`excel?url=...` / `word?url=...`）；编辑器顶部「首页」按钮返回
-- 文件管理器双击 xls/xlsx/doc/docx → 根 manifest 的 `ui.openers` 直达对应编辑器（已有窗口则复用；打开统一经 `?url=< /fs 完整路径>` 传参）
+- 文件管理器双击 xlsx/docx → 根 manifest 的 `ui.openers` 直达对应编辑器（已有窗口则复用；打开统一经 `?url=< /fs 完整路径>` 传参）
 - **窗口复用（AI 操作默认）**：打开文件前先 `await list()` 查已有 Office 窗口（title 含“Office Studio”或 url 含 `/excel`、`/word`）——已有对应编辑器 → **在该窗口内** `await win(id).open({url: '/fs/.../文件'})` 切换，不新开；没有 → 用 `await open({url: '/fs/.../文件'})` 新开**一个**并持续复用；除非用户明确要求（如并排对比），不为新文件新建窗口
 - 打开的文件 = 一个 `/fs/...` 路径（cloud / page / host 任意端，应用不区分），读写全走平台 `$fs`
 - 保存 = 把文档导出 docx/xlsx **写回打开时的路径**（覆盖原文件）
@@ -29,7 +29,7 @@ Office 文件工作台：在平台窗口里打开真实 office 文件（**零复
 ## 新建文件
 
 首页「新建表格 / 新建文档」→ 平台另存为对话框选目录 + 文件名（默认 `未命名.xlsx` / `未命名.docx`）→
-进入编辑器（空白工作簿 / 空白文档），**首次「保存」时才把文件写到所选路径**（中途关闭不产生文件）。
+进入编辑器并**立即写入一份可用的空文件**（空白工作簿 / 空白文档），随后编辑与保存都在这个真实路径上。
 空白 Word 文档来自模板 `ui/vendor/blank.docx`（docx-core 生成的标准空文档）。
 
 ## 首页（index.html）指令表
@@ -204,7 +204,7 @@ for (const s of steps) {
 return {win_id: demo, steps: steps.length}
 ```
 
-- 首页「打开文件 / 新建表格 / 新建文档」都会弹文件选择器（`$fs.pickFiles` / `pickSavePath`）——**引导脚本不要点它们**，会卡一个等用户的模态框；新建用 `?url=<fs 路径>&new=1` 直接打开新建态（会真的建出文件，用临时路径并事后清理）
+- 首页「打开文件 / 新建表格 / 新建文档」都会弹文件选择器（`$fs.pickFiles` / `pickSavePath`）——**引导脚本不要点它们**，会卡一个等用户的模态框；新建用 `?url=<fs 路径>&new=1` 直接进入新建态（会真的建出文件，用临时路径并事后清理）
 - `.side`（审阅栏）默认 `panel_open=false` 即 `display:none`；窄窗口用 `.topbar .panel-toggle` 开合（宽窗口该按钮 `display:none`，栏常驻）
 - Excel 用 `.app`、Word 用 `.doc-wrap` 作为内容区；无 `?url=` 时它们是空态（`.empty-hint` / 空白正文）
 - 引擎首次加载较慢（univer 16MB / docx bundle），刚导航完给 `wait` 2-3 秒再标注

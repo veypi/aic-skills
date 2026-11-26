@@ -48,9 +48,9 @@ switch** — a directory that is not listed is never published.
 - Skill pages and package resources share **one segment**: `/skills/cloud/{id}` (mirrors
   `/fs/cloud` — the bare entry loads the package's `ui/index.html`, the same segment serves
   the package); subpages `/skills/cloud/{id}/{page}`; detail and management live at
-  `/skills/detail/cloud/{id}` (role-dispatched; members `/members`, data `/data`). Locate resources
-  through `url_prefix` / `$mod.scoped` and
-  **never hardcode platform hosts**. Note the fs-tool path stays `/skills/{id}/...` (a
+  `/skills/detail/cloud/{id}` (role-dispatched; members `/members`, data `/data`). Use relative addresses
+  inside a package (the runtime adds the prefix), `$mod.scoped` only when a full package resource path is
+  required, and **never hardcode platform hosts**. Note the fs-tool path stays `/skills/{id}/...` (a
   different segment from the URL — do not mix them).
 
 ## Consuming it
@@ -59,7 +59,9 @@ On the platform side, aic's `skills.builtin` maintenance event seeds built-ins: 
 the package and creates the row (`id` = package name, owner `system`, public). Its fingerprint is the
 sorted package-name + embedded-`version` list; a changed fingerprint triggers the event, and an administrator
 can also force a rerun. **The run does not compare row versions**: it atomically replaces every embedded package
-and fully refreshes row metadata. Bump a skill's version for every content change so the fingerprint changes.
+and fully refreshes row metadata. Content reaches the platform only when a release is explicitly
+decided and the affected skill versions are bumped together so the fingerprint changes (daily work does
+not bump versions).
 Devices share that embed only for the official preinstalled packages (browser/cua are versioned onto the device by the pod); other packages are fetched with `commands install <id>`,
 install the dependencies described in the package's SKILL.md, and build `bin/<name>` only when the package ships its own program — preinstalled packages use the prebuilt binaries shipped with the release and need no Go toolchain.
 

@@ -42,7 +42,7 @@ commands config cua --no-sandbox
 commands config cua_cast --no-sandbox
 ```
 
-Desktop 随包提供 CuaDriver 0.47.19 运行资源；预装定版后即注册 `cua`，第一次调用时启动。CLI 可安装官方 CuaDriver，或通过 `AIC_CUA_DRIVER_PATH` 指定可执行文件。macOS 按上游安装布局把官方 CuaDriver.app 安装到 `/Applications/CuaDriver.app`（可复制 Desktop 的 resources/cua/darwin/CuaDriver.app）；仅把 app 放在资源目录不会完成系统安装。官方 MCP 会按应用名启动 daemon，客户端与安装的驱动版本应一致。升级后先用 `cua-driver stop` 停止旧 daemon。macOS 使用 CuaDriver.app 的辅助功能和屏幕录制授权身份；使用 `cua-driver permissions grant` 引导授权，`cua-driver doctor` 诊断。
+Desktop 随包提供 CuaDriver 0.47.19 运行资源；预装定版后即注册 `cua`，第一次调用时启动。CLI 可安装官方 CuaDriver，或通过 `AIC_CUA_DRIVER_PATH` 指定可执行文件。macOS 按上游安装布局把官方 CuaDriver.app 安装到 `/Applications/CuaDriver.app`（可复制 Desktop 的 resources/cua/darwin/CuaDriver.app）；仅把 app 放在资源目录不会完成系统安装。官方 MCP 会按应用名启动 daemon，客户端与安装的驱动版本应一致。升级后先用 `cua-driver stop` 停止旧 daemon。macOS 上 CuaDriver 的辅助功能授权由 CuaDriver.app 承担；使用 `cua-driver permissions grant` 引导授权，`cua-driver doctor` 诊断。屏幕录制权限归真正采集画面的进程（见下文 `cua_cast` 段），不是 CuaDriver.app 的独立条目。
 
 调用设备在 exec 外层通过 `_host` 选择。默认 `exec_policy:"open"` 下 `cua` 与 `cua_cast`
 可直接使用，无需手动 grant；仅设备改为 `exec_policy:"deny"` 或存在对应 deny 规则时，
@@ -77,9 +77,18 @@ UI `/skills/cloud/cua` 只提供**主显示器桌面的 H.264 实时画面与控
 
 `cua_cast` 只在有订阅者时启动 FFmpeg，最后一个订阅者断开后停止。macOS 使用
 `avfoundation + h264_videotoolbox`，Windows 使用 `ddagrab + h264_mf`（DXGI Desktop Duplication）；默认 30fps、
-4Mbps、GOP 15、无 B 帧、最大编码边长 1920。可用 `CUA_FFMPEG_PATH`、
-`CUA_CAST_FPS`、`CUA_CAST_BITRATE`、`CUA_CAST_MAX_DIMENSION`、`CUA_CAST_ENCODER`
-调整。NVIDIA Windows 设备可设置 `CUA_CAST_ENCODER=h264_nvenc`，自动启用超低延迟参数。测试期要求 FFmpeg 在 PATH 中，不随包捆绑。
+4Mbps、GOP 15、无 B 帧、最大编码边长 1920。视频参数由 **`cua_cast`** 这个命令定义读取（不是 `cua`），
+用 `commands config cua_cast` 配置：
+
+```sh
+commands config cua_cast CUA_FFMPEG_PATH=/absolute/path/to/ffmpeg
+commands config cua_cast CUA_CAST_FPS=60
+commands config cua_cast CUA_CAST_BITRATE=8M
+commands config cua_cast CUA_CAST_MAX_DIMENSION=1920
+commands config cua_cast CUA_CAST_ENCODER=h264_nvenc
+```
+
+NVIDIA Windows 设备可设置 `CUA_CAST_ENCODER=h264_nvenc`，自动启用超低延迟参数。测试期要求 FFmpeg 在 PATH 中，不随包捆绑。
 
 流协议 `cua/stream-v1` 使用 `[u8 kind][u32 payloadLen][u64 seq][payload]` 二进制包头；
 FRAME 携带 IDR 标记、编码尺寸、时间戳和 Annex B access unit，CONTROL 携带编码参数
@@ -104,6 +113,8 @@ CuaDriver.app 的独立条目不决定这个权限。设备 owner 执行：
 commands config cua_cast --no-sandbox
 ```
 
-设备所有者可用 `commands config cua` 调整运行配置（环境变量、`--no-sandbox` 等）。技能包不维护本地安装状态。
+设备所有者可用 `commands config cua` 调整 **CuaDriver 启动器**的环境（`AIC_CUA_DRIVER_PATH`、
+`AIC_CUA_BUNDLE_DIR` 等）；FFmpeg 与编码相关的 `CUA_FFMPEG_PATH`、`CUA_CAST_*` 属于 `cua_cast`，
+必须配到 `commands config cua_cast`（配到 `cua` 不生效）。技能包不维护本地安装状态。
 
 官方说明：https://cua.ai/docs/cua-driver

@@ -183,7 +183,7 @@
 <script setup>
   import Viewer from './core/viewer.js'
   import {createOCCTClient} from './core/occt-client.js'
-  import {MODEL_EXT, toTree, toRef, baseName, parentOf, modelName, assertModelPath} from './storage.js'
+  import {MODEL_EXT, toRef, baseName, parentOf, modelName, assertModelPath, assertFsPath} from './storage.js'
   import {pushRecent} from './recent.js'
 
   fmtInt = Viewer.fmtInt
@@ -251,7 +251,11 @@
     if (!fs) throw new Error('$fs unavailable')
     return fs
   }
-  const startDir = () => parentOf(curFile)
+  const startDir = () => {
+    const dir = parentOf(curFile)
+    // 选择器要的是树路径：/fs 前缀只在它是引用形态时去掉。
+    return dir.startsWith('/fs/') ? dir.slice(4) : dir
+  }
   const resultOrThrow = result => {
     if (!result) throw new Error('Viewer unavailable')
     if (result.success === false) throw new Error(result.message || 'Model failed')
@@ -261,19 +265,20 @@
   goHome = () => $router.push('index')
   runFileByPath = async path => {
     const file = assertModelPath(path)
-    const response = await pickFs().readFile(toTree(file))
+    // 路径原样交给 $fs：它负责 /fs 引用的解码与端校验，返回的 path 是真实树路径。
+    const response = await pickFs().readFile(file)
     if (response?.ok === false) throw new Error(response.message || 'Read failed')
     const code = typeof response.content === 'string' ? response.content : await response.content.text()
     const result = resultOrThrow(await bv?.run(code))
-    curFile = file
+    curFile = response.path || file
     isNew = false
     saveState = ''
-    pushRecent(file, baseName(file))
+    pushRecent(curFile, baseName(curFile))
     return result
   }
   onOpenModel = async () => {
     try {
-      const picked = await pickFs().pickFiles({accept: ['.js'], multiple: false, start: startDir()})
+      const picked = await pickFs().pickFiles({accept: [MODEL_EXT], multiple: false, start: startDir()})
       if (picked) await runFileByPath(picked.path)
     } catch (error) { $message.error($t('editor.open_failed') + errMsg(error)) }
   }
@@ -282,17 +287,18 @@
     if (!code) throw new Error($t('editor.no_code'))
     let file = target ? assertModelPath(target) : curFile
     if (!file) {
-      const picked = await pickFs().pickSavePath({name: $t('home.untitled') + MODEL_EXT, ext: MODEL_EXT, accept: ['.js'], start: startDir()})
+      const picked = await pickFs().pickSavePath({name: $t('home.untitled') + MODEL_EXT, ext: MODEL_EXT, accept: [MODEL_EXT], start: startDir()})
       if (!picked) return {ok: false, cancelled: true}
       file = assertModelPath(picked.path)
     }
-    const response = await pickFs().writeFile(toTree(file), code)
+    // 先写成功再切换当前路径：写失败保留原路径与原状态。
+    const response = await pickFs().writeFile(file, code)
     if (response?.ok === false) throw new Error(response.message || 'Save failed')
-    curFile = toRef(file)
+    curFile = response.path || file
     isNew = false
     saveState = $t('editor.saved')
     pushRecent(curFile, baseName(curFile))
-    return {ok: true, path: curFile, bytes: response?.bytes || code.length}
+    return {ok: true, path: toRef(curFile), bytes: response?.bytes || code.length}
   }
   onSaveModel = async () => {
     try { await saveModel() } catch (error) { $message.error($t('editor.save_failed') + errMsg(error)) }
@@ -300,6 +306,8 @@
   doExport = async format => {
     const ext = EXTS[format] || format
     try {
+      // 导出成品（STL/OBJ/GLB/3MF…）直接交给浏览器下载：
+      // 它们的归宿是切片软件/打印机，不是平台文件树。
       const filename = (modelName(curFile) || 'model') + '.' + ext
       const result = await bv?.download(format, filename)
       if (!result) throw new Error('Export unavailable')
@@ -454,10 +462,10 @@
     return await runFileByPath(path)
   }
   pageDesc = {
-    desc: '3D Maker Studio：单文件 .3d.js 参数化模型，任意 /fs 位置打开与保存；CAD/OCCT、打印检查、拾取、切片和导出',
+    desc: '3D Maker Studio：单文件 .3dm 参数化模型，任意 /fs 位置打开与保存；CAD/OCCT、打印检查、拾取、切片和导出',
     commands: [
-      {name: 'open', desc: '打开任意 /fs 位置的 .3d.js 模型（平台 opener 使用）', help: 'win(id).open({url, paths?})', handler: openCommand},
-      {name: 'run_file', desc: '运行任意 /fs 位置的 .3d.js 模型并设为当前文件', help: 'win(id).run_file({path})', handler: async data => {
+      {name: 'open', desc: '打开任意 /fs 位置的 .3dm 模型（平台 opener 使用）', help: 'win(id).open({url, paths?})', handler: openCommand},
+      {name: 'run_file', desc: '运行任意 /fs 位置的 .3dm 模型并设为当前文件', help: 'win(id).run_file({path})', handler: async data => {
         if (!data?.path) throw new Error('run_file: path required')
         return await runFileByPath(data.path)
       }},
@@ -476,14 +484,13 @@
       {name: 'status', desc: '查询页面、内核和模型状态', handler: async () => ({ok: true, ready: !!bv, busy: bv?.running || false, kernel: kernelName, kernelLoading, stats: stats || null, file: curFile || null, isNew})},
       {name: 'shot', desc: '截图保存到指定的 /fs 图片路径', help: 'win(id).shot({path})', handler: async data => {
         const raw = String(data?.path || '')
-        if (!raw || raw.includes('..')) throw new Error('shot: a full /fs path is required')
-        const path = toRef(raw)
-        const tree = toTree(path)
-        if (!/^\/(cloud|page)\//.test(tree) && !/^\/[0-9a-f]{32}\//i.test(tree)) throw new Error('shot: a full /fs path is required')
+        if (!raw) throw new Error('shot: a full /fs path is required')
+        const path = assertFsPath(raw)
         const image = await bv?.shot()
         if (!image) throw new Error('Viewer unavailable')
-        const response = await pickFs().writeFile(tree, image.blob)
-        return {ok: true, path, width: image.width, height: image.height, bytes: response?.bytes || 0}
+        const response = await pickFs().writeFile(path, image.blob)
+        if (response?.ok === false) throw new Error(response.message || 'Write failed')
+        return {ok: true, path: toRef(response.path || path), width: image.width, height: image.height, bytes: response?.bytes || 0}
       }},
       {name: 'parts_audit', desc: '逐部件打印问题清单', help: 'win(id).parts_audit({minWall?})', handler: async data => {
         const minWall = Number(data?.minWall ?? 1.2)

@@ -4,7 +4,9 @@
 
 ## 1. 默认契约
 
-**UI 创建、打开和编辑的用户产物，默认全部通过 `$fs` 持久化。** 包括文档、项目存档、导入素材、生成文件和导出结果。
+**UI 创建、打开和编辑的用户产物，默认通过 `$fs` 持久化。** 包括文档、项目存档、导入素材，以及那些**还要继续在平台里打开、加工**的生成文件。
+
+但**一次性交付给外部软件的成品**不走 `$fs`，直接浏览器下载即可：3D 打印文件（STL/OBJ/GLB/3MF）、成片（MP4/WebM）、导出图片等。判据是**归宿**——归宿是外部软件/用户磁盘就下载，归宿是平台文件树（还要再编辑、迁移、分享）才写 `$fs`。
 
 不要再建一套应用私有文件系统：
 
@@ -143,7 +145,7 @@ if (target) await $fs.writeFile(target.path, serializeDocument())
 
 1. 声明 `pageDesc.commands` 中的 `open`，handler 接收 `{url, paths}`：`paths` 是 `/fs` URL 数组，`url` 是首个；例如 `win(id).open({url: '/fs/.../doc.ext', paths: ['/fs/.../doc.ext']})`。`url` 可直接交给 `$fs.readFile`，不要手写不完整的去前缀转换；
 2. 在 `<script active>` 中读取当前 `$router.query.url`，调用与 `open` 相同的打开函数；不能只在 `setup` 或 mounted 中初始化，因为它们只运行一次；
-3. 同时保留 `$router.onChange`：缓存页重新进入由 `active` 负责，active 状态下的 query-only 切换由 `onChange` 负责。两者共用 `initPage`，再以 `url|new` 防重；完整模板见 `ui-component.md` §3；
+3. 一般页面不需要 `$router.onChange`：缓存页重新进入（含不同 query）由 `active` 重读参数负责；页内参数切换用组件状态 + `setQuery` 驱动。`initPage` 以 `url|new` 防重；完整模板见 `ui-component.md` §3；
 4. 首页、平台 opener 和 AI 指令共用同一个打开实现，不各写一套；不同 URL 必须重新读取 `$fs` 内容，不能只更新标题或路径。
 
 ## 7. 保存与页面指令

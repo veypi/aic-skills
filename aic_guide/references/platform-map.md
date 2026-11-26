@@ -1,6 +1,7 @@
 # 平台页面地图（普通用户可见的全部路由）
 
-> 路由表来自平台 `ui/routes.js`；每页的聚光点都在当前平台版本**实测过**（2026-11-16）。
+> 路由表来自平台 `ui/routes.js`；每页的聚光点都在当前平台版本**实测过**（2026-11-22）。
+> **定位一律用 `demo-playbook.md` §2.1 的 `pick(win_id, sel)`**：换过页后裸选择器会命中页面缓存里的旧页。
 > 平台改版后选择器可能失效——失效时用 `demo-playbook.md` §3.4 的探针脚本重找，别硬套。
 > URL 一律**相对路径**（不要写 `http://localhost:4000/...`）。
 
@@ -9,8 +10,9 @@
 | 路由 | 页面 | 讲什么 | 聚光点（实测） |
 | --- | --- | --- | --- |
 | `/agents/{agent_id}` | 会话页（对话主界面） | 当前 Agent、会话切换、输入区、模型与权限 | `.agent-trigger`（当前 Agent）、`.header-fill`（会话标题，**点击展开会话列表**）、`.header-action`（`+` 新建会话）、`.sessions-dropdown`（会话下拉容器，`show` 属性控显隐）、`.session-item`（单条会话）、`.session-title`、`.input-zone`、`.ta-box`（输入框）、`.attachments`、`.btn-icon`（麦克风）、`.grant-chip`（权限模式）、`.model-chip` / `.chip-name` / `.chip-level`（模型与思考档）、`.reasoning-range`、`.context-ring`（上下文占用） |
+| `/agents/{agent_id}/conversations/{conversation_id}` | 会话页（指定会话） | 指定会话的对话界面；聚光点同「会话页」 | 同上 |
 | `/agents/{agent_id}/real` | 实时语音对话 | Realtime：开始/停止、音色、模型 | `.rt-avatar-wrap`、`.rt-controls`、`.rt-action`（开始/停止）、`.rt-model`、`.chip-voice`（音色） |
-| `/agents/{agent_id}/sessions` | 会话记录 | 该 Agent 的全部会话 | `.hero`、`.name-row`、`.avatar`、`.nav-actions`、`.v-btn.rounded-full` |
+| `/agents/{agent_id}/conversations` | 会话记录 | 该 Agent 的全部会话 | `.hero`、`.name-row`、`.avatar`、`.nav-actions`、`.v-btn.rounded-full` |
 | `/agents/{agent_id}/tasks` | 任务 | 定时 / 后台任务：状态、目标、恢复、追消息 | `.v-tab-item`（全部/活跃/已暂停/已关闭）、`.task-card`、`.task-card-title`、`.task-card-goal`、`.panel.sidebar`、`.pagination` |
 | `/agents/{agent_id}/settings` | Agent 设置 | 基本信息 / 系统提示词 / 工具 / 关联技能 / **记忆** | `.v-tab-item`（五个页签）、`.tab-panel:not([style*="display: none"])`（当前面板）、`.form-group`、`.model-chip`、`.voice-picker`（音色）、`.topbar-actions`（删除/取消/保存） |
 | `/agents` | Agent 列表 | 你的 AI 伙伴、官方 Agent、创建入口 | `.hero-title`、`.stat-chip`、`.agent-search`、`.agent-card`、`.card-name`、`.card-desc`、`.card-meta`（模型）、`button.v-btn.v-btn--colored`（创建 Agent） |
@@ -36,7 +38,8 @@
 | `/fs` | 全部文件 | 云盘 / 浏览器文件 / 设备目录；列表、搜索、上传、新建 | `.toolbar`、`.crumbs` / `.crumb.current`、`.search`、`.tool-btn`（新建 / 上传 / 列表-表格视图）、`.list-head`、`.file-list`、`.state`（空目录提示）、`.statusbar`、`.location`（位置条目） |
 | `/fs/<路径>` | 指定目录 | 同上，落在某个目录 | `.crumb.current`、`.file-list` |
 
-> **「位置」侧栏默认收起**（`.content.locations-collapsed`）→ 先 `click` `.icon-btn.mobile-menu` 展开，
+> **「位置」侧栏默认收起**（`.content.locations-collapsed`）→ 先 `click` `.icon-btn.mobile-menu` 展开
+> （用 `pick` 定位：直接写裸选择器会先命中缓存旧页里的汉堡，报 `is not visible`），
 > 展开后侧栏带 `.open`，标 `.locations.open`。
 
 > **讲技能先点「广场」**：新用户的「我的」是空的（没装任何技能），拿它当讲解对象会对着空白页说话。
@@ -66,7 +69,7 @@
 | --- | --- | --- | --- |
 | `/gateways` | 网关管理 | 外部渠道（QQ / 微信等）接入与在线状态 | `.page-title`、`.primary-btn`（新建网关）、`.gw-row`、`.gw-name`、`.platform-badge`（平台）、`.status-dot`（在线 / 离线）、`.gw-id` |
 | `/gateways/new`、`/gateways/{gateway_id}` | 新建 / 网关详情 | 平台、语言、接入方式、开关 | `.gd-title`、`.gd-id`、`.gd-dot`（在线状态）、`.gd-btn`（编辑）、`.gd-btn.danger`（删除）、`.gd-card`、`.gd-kv`（平台 / 语言 / 接入方式）、`.gd-toggle` |
-| `/gateways/{gateway_id}/channels/{channel_id}` | 频道控制台 | 该渠道的会话记录与代发 | `.gw-conv-title`、`.gw-conv-sub`、`.gw-bubble`、`.gw-bubble-text`、`.gw-input`、`.gw-input-bar`、`.gw-btn.gw-history`、`.gw-file`、`.gw-empty` |
+| `/gateways/{gateway_id}/routes/{route_id}` | 会话频道控制台 | 该外部会话的记录与代发 | `.gw-conv-title`、`.gw-conv-sub`、`.gw-bubble`、`.gw-bubble-text`、`.gw-input`、`.gw-input-bar`、`.gw-btn.gw-history`、`.gw-file`、`.gw-empty` |
 
 ## 用量与费用
 

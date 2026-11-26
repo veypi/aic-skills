@@ -109,7 +109,7 @@
   onOpen = async () => {
     try {
       home_err = ''
-      const file = await $mod.$fs.pickFiles({accept: ['.xlsx', '.xls', '.docx', '.doc'], multiple: false})
+      const file = await $mod.$fs.pickFiles({accept: ['.xlsx', '.docx'], multiple: false})
       if (file) go(file.path)
     } catch (error) { home_err = $t('home.open_failed') + errMsg(error) }
   }

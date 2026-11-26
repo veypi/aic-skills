@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="description" content="DrawIO 绘图台 — 浏览器内绘制与编辑 .drawio 图表：形状/连线/样式面板、PNG/SVG 导出、统一文件视图读写（云端/本地/主机）" />
-  <title>DrawIO 绘图台</title>
+  <title>{{ $t('app.brand') }}</title>
 </head>
 <style>
   body {
@@ -13,9 +13,8 @@
     min-height: 0;
     overflow: hidden;
     margin: 0;
-    font: 13px/1.5 "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
-    color: var(--text-color);
-    background: transparent; /* 不设背景，平台系统背景透出 */
+    font-size: 13px;
+    line-height: 1.5;
     container-type: inline-size; /* 响应窗口宽度（窗口 ≠ 视口）：@container 查询基准 */
   }
 
@@ -508,6 +507,7 @@
 <script setup>
   import { createEditor, PALETTE_GROUPS } from './lib/editor.js'
   import { pushRecent } from './recent.js'
+  import { toRef, toTree, parentOf, baseName } from './paths.js'
 
   // ---- 状态（$data，跨 script 块共享） ----
   editor = null
@@ -567,15 +567,9 @@
 
   uid = () => ($mod.$auth && $mod.$auth.user && $mod.$auth.user.id) || ''
   defaultDir = () => '/cloud/u/' + uid() + '/drawio'
-  // 路径形态：内部统一树路径（/cloud/...、/page/...、/{host_id}/...）；对外引用补回 /fs
-  toTree = (p) => String(p || '').replace(/^\/fs(?=\/)/, '')
-  toRef = (p) => { const s = toTree(p); return s ? '/fs' + s : '' }
-  parentOf = (p) => {
-    const s = toTree(p).replace(/\/+$/, '')
-    const i = s.lastIndexOf('/')
-    return i > 0 ? s.slice(0, i) : ''
-  }
-  baseName = (p) => toTree(p).split('/').filter(Boolean).pop() || ''
+  // 路径边界：内部一律存 $fs 树路径（/cloud/...、/page/...、/{host_id}/...），
+  // 对外引用统一 toRef()（/fs + 路径段编码一次）。读文件时把原始引用直接交给
+  // $fs（平台逐段 percent-decode），不用手写去前缀转换。
   docLabel = () => {
     if (st.path) return baseName(st.path)
     return st.name || $t('untitled')
@@ -583,43 +577,61 @@
   zoomPct = () => Math.round(st.scale * 100)
 
   // ---- 文档操作 ----
-  readText = async (path) => {
-    const r = await $mod.$fs.readFile(toTree(path))
+  // 读：原始入参（/fs 引用或树路径）直接给 $fs，由平台解码并返回归一后的树路径
+  readDocument = async (path) => {
+    const r = await $mod.$fs.readFile(String(path || ''))
     if (r && r.ok === false) throw new Error(r.message || $t('err.readFailed'))
-    if (typeof r.content === 'string') return r.content
-    if (r.content && typeof r.content.text === 'function') return await r.content.text()
-    throw new Error($t('err.readFailed'))
+    let content = ''
+    if (typeof r.content === 'string') content = r.content
+    else if (r.content && typeof r.content.text === 'function') content = await r.content.text()
+    else throw new Error($t('err.readFailed'))
+    return { content, path: r.path || toTree(path) }
   }
-  openPathQuiet = async (path) => {
+  // 打开（统一实现）：读目标 → 自动保存当前改动 → 载入 → 记最近
+  openTarget = async (path) => {
     if (!editor) throw new Error($t('err.notReady'))
-    const tree = toTree(path)
-    const text = await readText(tree)
-    const out = editor.load(text, { path: tree })
+    const file = await readDocument(path)
+    const s = editor.state()
+    if (s.dirty && s.path && s.path !== file.path) await saveTo(s.path)
+    const out = editor.load(file.content, { path: file.path })
     refresh()
+    lastDirVal = parentOf(file.path)
+    pushRecent(file.path, baseName(file.path))
     return out
   }
   openPath = async (path) => {
     try {
-      const out = await openPathQuiet(path)
-      const tree = toTree(path)
-      lastDirVal = parentOf(tree)
-      pushRecent(tree, baseName(tree))
-      return out
+      return await openTarget(path)
     } catch (e) {
       notify('error', $t('err.open', { err: String((e && e.message) || e) }))
       throw e
     }
   }
+  // 新建到指定路径（首页「新建」已选好保存位置）：落盘初始 .drawio 再打开
+  newDocumentAt = async (path) => {
+    if (!editor) throw new Error($t('err.notReady'))
+    editor.newDoc()
+    refresh()
+    const text = editor.getXml()
+    const written = await $mod.$fs.writeFile(String(path || ''), text)
+    const tree = (written && written.path) || toTree(path)
+    editor.markSaved(tree)
+    lastDirVal = parentOf(tree)
+    pushRecent(tree, baseName(tree))
+    refresh()
+    return tree
+  }
   saveTo = async (path) => {
-    if (!editor) return
+    if (!editor) return ''
     try {
-      const tree = toTree(path)
       const text = editor.getXml()
-      await $mod.$fs.writeFile(tree, text)
+      const written = await $mod.$fs.writeFile(String(path || ''), text)
+      const tree = (written && written.path) || toTree(path)
       editor.markSaved(tree)
       lastDirVal = parentOf(tree)
       pushRecent(tree, baseName(tree))
       refresh()
+      return tree
     } catch (e) {
       notify('error', $t('err.save', { err: String((e && e.message) || e) }))
       throw e
@@ -664,6 +676,10 @@
     }
     if (!f) return
     try {
+      if (st.dirty) {
+        const ok = await $message.confirm($t('confirm.discard'))
+        if (!ok) return
+      }
       await openPath(f.path)
     } catch (e) {
       // openPath 内部已提示
@@ -721,9 +737,9 @@
       if (fmt === 'png') {
         const blob = await editor.exportPngBlob({ scale: 2 })
         if (!blob) throw new Error('PNG blob is null')
-        await $mod.$fs.writeFile(toTree(f.path), blob)
+        await $mod.$fs.writeFile(String(f.path), blob)
       } else {
-        await $mod.$fs.writeFile(toTree(f.path), editor.exportSvgString())
+        await $mod.$fs.writeFile(String(f.path), editor.exportSvgString())
       }
       notify('success', $t('export.saved', { name }))
     } catch (e) {
@@ -907,13 +923,9 @@
           const path = data?.paths?.[0] || data?.url
           if (!path) throw new Error('open: url required')
           if (!editor) throw new Error($t('err.notReady'))
+          await openTarget(path)
           const s = editor.state()
-          if (s.dirty && s.path && toTree(s.path) !== toTree(path)) await saveTo(s.path)
-          await openPathQuiet(path)
-          const tree = toTree(path)
-          lastDirVal = parentOf(tree)
-          pushRecent(tree, baseName(tree))
-          return { ok: true, path: toRef(tree), name: editor.state().name }
+          return { ok: true, path: toRef(s.path), name: s.name }
         },
       },
       {
@@ -940,19 +952,6 @@
         },
       },
       {
-        name: 'drawio_list',
-        desc: '列出目录下的 .drawio 文件',
-        help: 'win(id).drawio_list({dir?})；默认当前文档目录或云端默认目录',
-        handler: async (data) => {
-          const dir = toTree(data?.dir || (st.path ? parentOf(st.path) : defaultDir()))
-          const r = await $mod.$fs.list(dir)
-          const items = (r.items || [])
-            .filter((it) => it.dir || /\.(drawio|xml)$/i.test(it.name))
-            .map((it) => ({ ...it, path: it.path ? toRef(it.path) : it.path }))
-          return { ok: true, dir: toRef(dir), items }
-        },
-      },
-      {
         name: 'drawio_open',
         desc: '打开 .drawio 文件（有未保存改动时先自动保存到原路径）',
         help: 'win(id).drawio_open({path})；path 是 /fs 引用路径，如 /fs/cloud/u/{uid}/drawio/x.drawio',
@@ -960,13 +959,9 @@
           if (!editor) throw new Error($t('err.notReady'))
           const p = data?.path
           if (!p) throw new Error($t('err.needPath'))
+          await openTarget(p)
           const s = editor.state()
-          if (s.dirty && s.path && toTree(s.path) !== toTree(p)) await saveTo(s.path)
-          await openPathQuiet(p)
-          const tree = toTree(p)
-          lastDirVal = parentOf(tree)
-          pushRecent(tree, baseName(tree))
-          return { ok: true, path: toRef(tree), name: editor.state().name }
+          return { ok: true, path: toRef(s.path), name: s.name }
         },
       },
       {
@@ -988,9 +983,9 @@
           if (!editor) throw new Error($t('err.notReady'))
           const p = data?.path || editor.state().path
           if (!p) throw new Error($t('err.needPath'))
-          const tree = toTree(p)
           const text = editor.getXml()
-          await $mod.$fs.writeFile(tree, text)
+          const written = await $mod.$fs.writeFile(String(p), text)
+          const tree = (written && written.path) || toTree(p)
           editor.markSaved(tree)
           pushRecent(tree, baseName(tree))
           refresh()
@@ -1007,14 +1002,15 @@
           const p = data?.path
           if (fmt !== 'png' && fmt !== 'svg') throw new Error('drawio_export: format must be png or svg')
           if (!p) throw new Error($t('err.needPath'))
-          const tree = toTree(p)
+          let written = null
           if (fmt === 'png') {
             const blob = await editor.exportPngBlob({ scale: 2 })
             if (!blob) throw new Error('PNG blob is null')
-            await $mod.$fs.writeFile(tree, blob)
+            written = await $mod.$fs.writeFile(String(p), blob)
           } else {
-            await $mod.$fs.writeFile(tree, editor.exportSvgString())
+            written = await $mod.$fs.writeFile(String(p), editor.exportSvgString())
           }
+          const tree = (written && written.path) || toTree(p)
           return { ok: true, format: fmt, path: toRef(tree) }
         },
       },
@@ -1045,12 +1041,19 @@
     const q = ($router && $router.query) || {}
     const url = String(q.url || '')
     const template = String(q.template || '')
+    const fresh = String(q.new || '')
     if (!url && !template) return
-    const key = url + '|' + template
+    const key = url + '|' + template + '|' + fresh
     if (key === routeKey) return
     routeKey = key
     try {
-      if (url) {
+      if (url && fresh === '1') {
+        // 首页「新建」：目标已选定，直接落盘初始 .drawio 并打开该真实路径
+        await newDocumentAt(url)
+        // 去掉 new 标记：刷新 / 重新激活时不再重建文件
+        routeKey = url + '||'
+        $router.replace('studio?url=' + encodeURIComponent(url))
+      } else if (url) {
         await openPath(url)
       } else if (template) {
         await doNew(template)

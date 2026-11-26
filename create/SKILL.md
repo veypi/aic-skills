@@ -1,6 +1,6 @@
 ---
 name: create
-version: 1.0.18
+version: 1.0.19
 nickname: create 技能包
 description: 创建或修改 AIC 扩展时使用——把需求拆成云端/界面/设备改动，覆盖技能包与数据、vhtml UI 与页面指令、Host/Pod 批量脚本、typed Profile、设备命令/服务及验收；平台自身代码开发或纯对话即可完成的任务不使用。
 keywords: [create, 扩展, 技能包, 界面, 档案, 规则, 设备, 命令, 服务, 模板, API, 批处理, 批量上传]
@@ -119,7 +119,7 @@ AIC 的扩展落在三个端上，每端有自己的持久化机制和交互协�
 
 ## 4. 验收清单
 
-- **界面**：能打开；资源无 404；`vhtml check ui` 无 findings，`vhtml i18n scan -ui ui` 无缺失且未使用 `--autoremove`；亮/暗主题都正常；声明的页面命令能被 AI 调通；可见文案双语完整；路由资源在 `active` 中装载并保留 `onChange` 处理 active 状态下的 query-only 切换；通知走平台 `$message`。正常打开、新建与切换不弹成功提示。多页静态设计阶段的所有导航都有已注册目标或占位页，占位页可返回首页；展示出来的主动作有本地可见结果，不是死按钮；复杂 UI 在接业务前取得用户对实际页面的确认。涉及设备时用平台公共组件 `<widgets-host-connector>` 或 `$hosts.openTools`，没有自造设备下拉框与在线判断。
+- **界面**：能打开；资源无 404；`vhtml check ui` 无 findings，`vhtml i18n scan -ui ui` 无缺失且未使用 `--autoremove`；亮/暗主题都正常；声明的页面命令能被 AI 调通；可见文案双语完整；路由资源在 `active` 中等幂装载（每次激活重读 path/query，一般页面不使用 `onChange`）；通知走平台 `$message`。正常打开、新建与切换不弹成功提示。多页静态设计阶段的所有导航都有已注册目标或占位页，占位页可返回首页；展示出来的主动作有本地可见结果，不是死按钮；复杂 UI 在接业务前取得用户对实际页面的确认。涉及设备时用平台公共组件 `<widgets-host-connector>` 或 `$hosts.openTools`，没有自造设备下拉框与在线判断。
 - **文件型 UI**：无文档时显示打开/新建/最近记录首页；文件可保存到用户选择的 `/fs` 位置；项目资源使用相对路径；移动或跨端复制后可重新打开。
 - **数据**：接口通；换账号看不到别人的数据；包内无真实用户数据；有批处理脚本时，Host/Pod 至少实测一次读写、一条失败即停和结果读回。
 - **档案**：`profile({action: 'inspect'})` 里 aliases/slots 在生效表；被拒项在 rejected 里可查；改 aliases/slots 后 reload 生效。

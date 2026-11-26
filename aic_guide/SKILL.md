@@ -1,6 +1,6 @@
 ---
 name: aic_guide
-version: 1.1.0
+version: 1.1.1
 nickname: AIC 平台导览
 description: 给用户讲解 AIC 平台的手册——用 page 通道的 open/click/highlight 打开平台页面、点开折叠内容、聚光标注边讲边指；覆盖普通用户可见的全部路由（Agent/会话/任务/实时语音/技能/文件/设备/生成/模型/音色/网关/用量/额度/设置/公开页）、OS 窗口与侧边栏怎么用、对话界面要素，以及用法速查。当用户问「介绍一下这个平台」「带我逛逛」「AIC 怎么用」「平台有哪些功能」「窗口怎么用」时用。
 keywords: [aic, 平台, 导览, 讲解, 演示, 介绍, 导航, 高亮, 聚光, 点击, 窗口, 侧边栏, 启动器, 用法, 速查, 页面地图]
@@ -48,19 +48,40 @@ icon: fa-solid fa-compass
 
 ```js
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const w = await open({url: '/skills'})            // win_id 从返回值取
-const steps = [
-  {sel: '.v-tab-item.is-active', title: '我的技能', desc: '这里列出你自己的技能包'},
-  {sel: '.skill-card',            title: '技能卡片', desc: '点卡片进详情，点星星收藏'},
-]
-for (const s of steps) {
-  // 写 win_id = 只在这个窗口里找（同名元素多时更准）
-  await highlight({win_id: w.win_id, selector: s.sel, title: s.title, desc: s.desc, wait: 3000})
+
+// 定位一律先取「当前可见页根」：换页后旧页留在页面缓存里（inert + 隐藏），
+// 裸选择器会先命中旧页的元素 → 标歪 / 报 is not visible（坑见 §6）
+const pageRoot = (wid) => {
+  const box = document.querySelector('.win-box[data-wid="' + wid + '"]')
+  const host = box.querySelector('.win-frame') || box.querySelector('.main-slot') || box
+  const pages = [...host.children].filter(c => !c.hasAttribute('inert') && getComputedStyle(c).visibility !== 'hidden')
+  return pages[pages.length - 1] || host
+}
+let seq = 0
+const pick = (wid, sel, i = 0) => {        // 在可见页里取第 i 个 → 唯一选择器
+  const el = pageRoot(wid).querySelectorAll(sel)[i]
+  if (!el) throw new Error('no element ' + sel)
+  el.setAttribute('data-aihl', 'h' + (++seq))
+  return '[data-aihl="h' + seq + '"]'
+}
+const clean = () => document.querySelectorAll('[data-aihl]').forEach(e => e.removeAttribute('data-aihl'))
+
+const w = await open({url: '/skills'})     // win_id 从返回值取
+await sleep(2600)                          // 等页面渲染 / 拉数据
+// 先点开「广场」（index 2）：新用户「我的」是空的
+await click({win_id: w.win_id, selector: pick(w.win_id, '.v-tab-item', 2)})
+clean(); await sleep(900)
+for (const s of [
+  {sel: '.v-tab-item.is-active', title: '广场', desc: '官方技能都在这里'},
+  {sel: '.skill-card',           title: '技能卡片', desc: '点卡片进详情，点星星收藏'},
+]) {
+  await highlight({win_id: w.win_id, selector: pick(w.win_id, s.sel), title: s.title, desc: s.desc, wait: 3000})
   await sleep(2000)
   await highlight({win_id: w.win_id, clear: true})
+  clean()
 }
 await close({id: w.win_id})
-return {win_id: w.win_id, steps: steps.length}
+return {win_id: w.win_id}
 ```
 
 **省略 `win_id` = 在整个页面里找**（所有窗口 + 左侧栏 + 顶栏在同一个 document 里）：
@@ -75,11 +96,14 @@ await highlight({clear: true})
 
 ```js
 // 会话列表默认收起：点标题行展开 → 标 → 再点回去收起
-await click({win_id: w.win_id, selector: '.header-fill'})
-await sleep(900)
-await highlight({win_id: w.win_id, selector: '.session-item', title: '历史会话', desc: '标题 · 日期 · 用量；★ 收藏', wait: 2500})
+await click({win_id: w.win_id, selector: pick(w.win_id, '.header-fill')})
+clean(); await sleep(900)
+await highlight({win_id: w.win_id, selector: pick(w.win_id, '.session-item'), title: '历史会话', desc: '标题 · 日期 · 用量；★ 收藏', wait: 2500})
+await sleep(2000)
 await highlight({win_id: w.win_id, clear: true})
-await click({win_id: w.win_id, selector: '.header-fill'})   // 复原
+clean()
+await click({win_id: w.win_id, selector: pick(w.win_id, '.header-fill')})   // 复原
+clean()
 ```
 
 - **一窗讲到底**：下一页用 `open({url: next, win: w.win_id})` 在原窗里换地址，别开一堆窗
@@ -95,7 +119,8 @@ await click({win_id: w.win_id, selector: '.header-fill'})   // 复原
 | Agent 列表 | `/agents` | 你的 AI 伙伴 + 官方 Agent；可创建 |
 | 创建 Agent | `/agents/new` | 名称 / 模型 / 头像 / 系统提示词 / 工具 |
 | 会话页 | `/agents/{id}` | 对话主界面：会话切换、输入区、模型与权限、上下文占用 |
-| 会话记录 | `/agents/{id}/sessions` | 该 Agent 的全部会话 |
+| 会话（单个） | `/agents/{id}/conversations/{cid}` | 指定会话的对话界面（会话页落到具体会话时就是这个 URL） |
+| 会话记录 | `/agents/{id}/conversations` | 该 Agent 的全部会话 |
 | 实时语音 | `/agents/{id}/real` | Realtime 语音对话，边说边听 |
 | 任务 | `/agents/{id}/tasks` | 定时 / 后台任务：状态、目标、恢复、追消息 |
 | Agent 设置 | `/agents/{id}/settings` | 基本信息 / 系统提示词 / 工具 / 关联技能 / **记忆** |
@@ -110,7 +135,7 @@ await click({win_id: w.win_id, selector: '.header-fill'})   // 复原
 | 音色广场 | `/voices` | 音色分组、试听、自建（额度 0/10） |
 | 网关管理 | `/gateways` | 把 QQ / 微信等外部渠道接进来 |
 | 网关详情 | `/gateways/{id}` | 平台、语言、接入方式、开关 |
-| 频道控制台 | `/gateways/{id}/channels/{cid}` | 该渠道的会话记录与代发 |
+| 会话频道控制台 | `/gateways/{id}/routes/{rid}` | 该外部会话的记录与代发（页面里叫「会话频道」，URL 段是 routes） |
 | 用量概览 | `/usage` | 余额、调用数、Token 消耗与缓存命中 |
 | 调用记录 | `/usage/calls` | 逐条调用：时间、模型、Tokens、成本 |
 | 额度与收支 | `/usage/credits` | 余额、充值 / 兑换、存储空间配额、额度来源 |
@@ -182,9 +207,15 @@ await click({win_id: w.win_id, selector: '.header-fill'})   // 复原
 - **整场只开一个窗**：换页用 `open({url, win})`；报 `window "x" not found` 时用 `list()` 刷新 id
 - **换页后别急着标**：`open({url, win})` 换址后等 **2.5s**——列表类页面要拉数据，元素已存在但尺寸为 0，
   这时报的是 `is not visible`（不是「找不到」），早标必失败
+- **换页后旧页 DOM 不销毁，裸选择器会命中旧页**（最坑的一条）：内嵌 vrouter 有页面缓存（per-window LRU 8 页），
+  换页只把旧页设成 `inert + aria-hidden + visibility:hidden + position:absolute`。
+  `click` / `highlight` 在 `win_id` 范围内**取第一个匹配**，会先命中缓存旧页 →
+  现象：点页签「没反应」（其实点了）或 `click` 回显的 `text` 是上一页的页签名、标到看不见的元素、报 `is not visible`。
+  解法：用 §2 模板的 `pageRoot()` + `pick()`——先取可见页根，再在它里面取元素、转成唯一选择器
 - **`click` 之后要 sleep ≥600ms 再标**：面板切换是异步的，刚点完就标会碰到「还在过渡」的零尺寸元素
 - **先点开再标**：会话列表（点 `.header-fill`）、**技能中心（点「广场」页签，新用户「我的」是空的）**、
-  文件页侧栏（点 `.icon-btn.mobile-menu`）、设置页签（点 `.v-tab-item`）——不点开就是 0 尺寸 / 空页，标不到
+  文件页侧栏（点 `.icon-btn.mobile-menu`，展开后侧栏变 `.locations.open`）、设置页签（点 `.v-tab-item`）——
+  不点开就是 0 尺寸 / 空页 / 收起态，标不到
 - **组件级定位用 `[vref="X"]` / `[vrefof="X"]`**：class 名会重复（`.session-item` 侧边栏和聊天页都有）。
   `[vref="X"]` = 组件实例**内部**（含直接子节点），`[vrefof="X"]` = 属于 X 的元素的**后代**——**两者不能混用**
 - **整页搜时同名元素会误命中**：先命中文档里靠前的那个 → 要指准就写 `win_id` 或加 `vref`/`vrefof`
@@ -193,12 +224,12 @@ await click({win_id: w.win_id, selector: '.header-fill'})   // 复原
 - **`[vref="X"]` 的首个匹配可能是 `<style>` 标签**（loader 给模板样式也打了 vref）→ 查组件根用具体 class
 - **带参数的路由要带参数**：`/skills/cloud/{skill_id}` 打到不存在的包会显示「资源不存在」；
   `/agents/`（带尾斜杠）会回到 Agent 列表页，不是 404
-- 讲完**必须清场**：`highlight({win_id, clear:true})` + `close({id})`；点开的折叠也复原
-  （标注用户自己也能关——气泡有 ×、Esc 也能关——但 AI 讲完仍要自己清干净）
+- 讲完**必须清场**：`highlight({win_id, clear:true})` + `close({id})` + `clean()`（清 `pick()` 临时属性）；
+  点开的折叠也复原（标注用户自己也能关——气泡有 ×、Esc 也能关——但 AI 讲完仍要自己清干净）
 
 ## 7. references
 
 | 文件 | 内容 |
 | --- | --- |
 | `references/platform-map.md` | **全部路由**（普通用户可见）：每页的 URL、讲什么、实测聚光点、注意点；加 OS 外壳与侧边栏区域表 |
-| `references/demo-playbook.md` | 讲解手法：原生指令清单、三层作用域（整页/窗口、vref 组件级、可见性）、探针脚本、click 先点开再标、侧边栏判状态、节奏话术、错误兜底、单窗导览完整示例 |
+| `references/demo-playbook.md` | 讲解手法：原生指令清单、**页面缓存与 `pick()` 定位（§2.1）**、三层作用域（整页/窗口、vref 组件级、可见性）、探针脚本、click 先点开再标、侧边栏判状态、节奏话术、错误兜底、单窗导览完整示例 |
