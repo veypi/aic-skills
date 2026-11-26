@@ -39,6 +39,8 @@ test('图片/截图等任意文件路径用 assertFsPath，不做端与长度假
   assert.equal(assertFsPath('/page/tmp/shot.png'), '/page/tmp/shot.png')
   assert.throws(() => assertFsPath('shot.png'))
   assert.throws(() => assertFsPath('/fs/cloud/u/admin/../shot.png'))
+  // '..' 只按整段判：文件名里含 '..' 是合法的文件名，不能误伤。
+  assert.equal(assertFsPath('/fs/cloud/u/admin/a..b.png'), '/fs/cloud/u/admin/a..b.png')
 })
 
 test('3d maker separates home, studio, core and vendor without private model storage', () => {

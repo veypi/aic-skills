@@ -10,6 +10,9 @@ return box(width, depth, height);
 `
 
 // 路径段编码：% 决定转义语义，# ? 会截断 URL，空白不能裸奔；其余字符原样。
+//
+// 这套规则与平台契约同源（create/references/ui-storage.md §3/§6），另有两份
+// 同源实现：office_studio/ui/fs_paths.js、drawio/ui/paths.js。改一处要同步另两处。
 const SEG_ESCAPE = /[%#?\s]/g
 const encodeSegment = segment => segment.replace(SEG_ESCAPE, char =>
   '%' + char.codePointAt(0).toString(16).toUpperCase().padStart(2, '0'))
@@ -58,7 +61,9 @@ function invalidPath(message) {
 export function assertFsPath(path) {
   const value = String(path || '').trim()
   if (!value.startsWith('/')) invalidPath('A full /fs file path is required')
-  if (value.includes('..')) invalidPath('A full /fs file path is required')
+  // '..' 只按**整段**判：文件名里含 '..'（a..b.3dm）是合法的文件名，
+  // 整段 '..' 才是路径穿越。按子串判会误伤合法文件名。
+  if (value.split('/').some(segment => segment === '..')) invalidPath('A full /fs file path is required')
   // /fs/... 是对外引用形态，/cloud|page|host-id/... 是树路径形态，两者都接受；
   // 路径判定交给 $fs（它负责解码与端校验），这里只拦明显非法值。
   if (!/^\/fs\/[^/]+\/.+/.test(value) && !/^\/(cloud|page|[0-9a-z-]{8,})\//i.test(value)) {

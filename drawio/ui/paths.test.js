@@ -23,3 +23,10 @@ test('父目录与文件名', () => {
   assert.equal(baseName('/cloud/u/admin/drawio/a.drawio'), 'a.drawio')
   assert.equal(baseName('/fs/cloud/u/admin/drawio/a.drawio'), 'a.drawio')
 })
+
+test('路径穿越按整段判；文件名里的 .. 不误伤', () => {
+  assert.equal(toTree('/fs/cloud/u/admin/../a.drawio'), '')
+  assert.equal(toTree('/cloud/u/admin/../a.drawio'), '')
+  assert.equal(toTree('/cloud/u/admin/a..b.drawio'), '/cloud/u/admin/a..b.drawio')
+  assert.equal(baseName('/cloud/u/admin/a..b.drawio'), 'a..b.drawio')
+})

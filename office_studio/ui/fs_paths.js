@@ -9,7 +9,19 @@
  * 本模块只回答「这串东西像不像一个可交给 $fs 的文件路径」——协议解析、端路由、
  * percent-decode 全部由 $fs 负责。判定刻意宽松：cloud / page / 任意长度的
  * host 段都接受，不按 host id 长度写死（平台改 id 形态时不必改这里）。
+ *
+ * 路径规则与平台契约同源（create/references/ui-storage.md §3/§6），另有两份
+ * 同源实现：3d_maker/ui/storage.js、drawio/ui/paths.js。改一处要同步另两处：
+ *   · 对外引用：路径段逐段编码一次（% # ? 与空白转义，其余原样）；
+ *   · 解码：交给 $fs（平台逐段 percent-decode），本模块只去掉 /fs 前缀；
+ *   · '..'：只按**整段**判（路径穿越），文件名里含 '..' 是合法的。
  */
+
+/* 需要转义的段内字符：% 决定转义语义，# ? 会截断 URL，空白不能裸奔 */
+const SEG_ESCAPE = /[%#?\s]/g
+
+const encodeSegment = (segment) =>
+  segment.replace(SEG_ESCAPE, char => '%' + char.codePointAt(0).toString(16).toUpperCase().padStart(2, '0'))
 
 /* 内部树路径的固定根：cloud（云端）、page（页面本地） */
 const TREE_ROOTS = new Set(['cloud', 'page'])
@@ -21,6 +33,9 @@ const HOST_SEGMENT = /^[0-9a-z][0-9a-z_-]{15,63}$/i
 export function isFsTargetPath(p) {
   const s = String(p || '').trim()
   if (!s.startsWith('/')) return false
+  // '..' 只按整段判：文件名里含 '..'（a..b.docx）是合法的文件名，
+  // 整段 '..' 才是路径穿越。
+  if (s.split('/').some(segment => segment === '..')) return false
   /* 对外引用：/fs/... —— 交给 $fs 解码后判定真伪 */
   if (s.startsWith('/fs/')) return s.length > 4
   /* 内部树路径：根段 + 至少一段文件名 */
@@ -37,12 +52,13 @@ export function toTreePath(p) {
   return s.slice(3) || '/'
 }
 
-/** 内部树路径 → 对外引用（用于展示与指令回显） */
+/** 内部树路径 → 对外引用（用于展示与指令回显；路径段编码一次） */
 export function toRef(p) {
   const s = String(p || '').trim()
   if (!s) return ''
   if (s.startsWith('/fs/')) return s
-  return '/fs' + (s.startsWith('/') ? s : '/' + s)
+  const tree = s.startsWith('/') ? s : '/' + s
+  return '/fs' + tree.split('/').map(encodeSegment).join('/')
 }
 
 /** 末段扩展名（小写，含点） */

@@ -6,6 +6,9 @@
  *
  * 边界规则：读取/写入时把外部引用原样交给 $fs（平台逐段 percent-decode），
  *   再用返回的 path 作为内部路径；本页不手写解码，只在比较/展示时用本模块。
+ *
+ * 路径规则与平台契约同源（create/references/ui-storage.md §3/§6），另有两份
+ * 同源实现：3d_maker/ui/storage.js、office_studio/ui/fs_paths.js。改一处要同步另两处。
  */
 
 // 需要转义的段内字符：% 决定转义语义，# ? 会截断 URL，空白不能裸奔
@@ -31,6 +34,9 @@ export function toTree(path) {
   const raw = String(path == null ? '' : path)
   if (!raw) return ''
   if (raw === '/fs') return '/'
+  // '..' 只按整段判：文件名里含 '..'（a..b.drawio）是合法的文件名，
+  // 整段 '..' 才是路径穿越 —— 判空，让调用方拿到空路径（$fs 会报参数错）。
+  if (raw.split('/').some(segment => segment === '..')) return ''
   if (!raw.startsWith('/fs/')) return raw
   return raw
     .slice(3)

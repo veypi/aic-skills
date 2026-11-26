@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {isFsTargetPath, routeTask, routeKey, kindOf} from './fs_paths.js'
+import {isFsTargetPath, routeTask, routeKey, kindOf, toRef} from './fs_paths.js'
 import {planSave, saveDocument} from './save_tx.js'
 
 const dir = dirname(fileURLToPath(import.meta.url))
@@ -26,6 +26,18 @@ test('路由任务解析 ?url= 与 ?new=1', () => {
   assert.equal(routeKey(task), '/fs/cloud/u/admin/a.xlsx|1')
   assert.equal(routeTask({url: ''}), null)
   assert.equal(routeTask({}), null)
+})
+
+test('路径穿越按整段判；文件名里的 .. 不误伤', () => {
+  assert.ok(!isFsTargetPath('/fs/cloud/u/admin/../a.xlsx'))
+  assert.ok(!isFsTargetPath('/cloud/u/admin/../a.xlsx'))
+  assert.ok(isFsTargetPath('/fs/cloud/u/admin/a..b.xlsx'))
+})
+
+test('对外引用逐段编码一次（与 3d_maker / drawio 同源）', () => {
+  assert.equal(toRef('/cloud/u/admin/a b.xlsx'), '/fs/cloud/u/admin/a%20b.xlsx')
+  assert.equal(toRef('/fs/cloud/u/admin/a%20b.xlsx'), '/fs/cloud/u/admin/a%20b.xlsx')
+  assert.equal(toRef('/2e0720b76a9d2696577e5f55d74ae2f40001/C:/Users/veypi/a.xlsx'), '/fs/2e0720b76a9d2696577e5f55d74ae2f40001/C:/Users/veypi/a.xlsx')
 })
 
 test('只认本包真正支持的两种格式', () => {
