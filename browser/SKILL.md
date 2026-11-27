@@ -1,6 +1,6 @@
 ---
 name: browser
-version: 1.2.15
+version: 1.2.16
 description: 用设备上的 Chrome 实时查看与操作网页：CDP 通道供 AI 驱动浏览器，UI 提供同一浏览器的实时画面与人工交互。
 ---
 

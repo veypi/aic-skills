@@ -1,6 +1,6 @@
 ---
 name: cua
-version: 1.3.5
+version: 1.3.6
 description: 通过设备上的官方 CuaDriver MCP 操作应用、原生窗口和浏览器。
 ---
 

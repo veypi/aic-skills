@@ -1,6 +1,6 @@
 ---
 name: design
-version: 0.1.2
+version: 0.1.3
 nickname: Design 设计台
 description: 对话式 UI/UX 设计：美化现有网站、App、后台与组件，或从产品事实创建并打开 HTML 实样；以真实案例、原始 Prompt、主题 Token、设计契约与证据化评审提升设计质量。只用于设计任务；不用于纯业务逻辑、无界面变化的重构、改法已经完全明确的小修改，或海报/PPT/视频/3D 等专门产物。
 keywords: [design, ui, ux, 设计, 界面, 视觉, 原型, 设计系统, 设计评审, design-system]

@@ -1,6 +1,6 @@
 ---
 name: ppt_studio
-version: 1.0.8
+version: 1.0.9
 nickname: PPT 工坊
 description: 幻灯片工作室：以用户选择的 $fs 文件（JSON 主存档）驱动创建、编辑、预览与全屏演示 PPT，支持逐页语音讲解脚本
 keywords: [ppt, slides, 幻灯片, 演示, 演讲, 讲解, deck, 演示文稿]
