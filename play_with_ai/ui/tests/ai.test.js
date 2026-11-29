@@ -1,4 +1,4 @@
-// AI 选手组件测试：展示信息只经平台 $ai 资源（agents / conversations）。
+// AI 选手组件测试：展示信息只经平台 $ai 资源（agents / sessions）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -20,13 +20,13 @@ function fakeAIService({ cached = true } = {}) {
         return { id, name: 'coder' }
       },
     },
-    conversations: {
+    sessions: {
       peek: ({ sessionId }) => {
-        calls.push(['conversations.peek', sessionId])
+        calls.push(['sessions.peek', sessionId])
         return cached ? { id: sessionId, model: 'minimax-M2.5', title: '棋局' } : null
       },
       load: async (ref) => {
-        calls.push(['conversations.load', ref.sessionId])
+        calls.push(['sessions.load', ref.sessionId])
         return { id: ref.sessionId, model: 'fallback-model' }
       },
     },
@@ -40,11 +40,11 @@ test('describe：agent 名字 + 会话模型', async () => {
   assert.equal(info.agentName, 'coder')
   assert.equal(info.model, 'minimax-M2.5')
   assert.equal(info.title, '棋局')
-  // peek 命中 → 不再发 conversations.load
-  assert.ok(!svc.calls.some((c) => c[0] === 'conversations.load'))
+  // peek 命中 → 不再发 sessions.load
+  assert.ok(!svc.calls.some((c) => c[0] === 'sessions.load'))
 })
 
-test('describe：会话未缓存时回落到 conversations.load', async () => {
+test('describe：会话未缓存时回落到 sessions.load', async () => {
   const svc = fakeAIService({ cached: false })
   const ai = createAI({ ai: svc })
   const info = await ai.describe({ kind: 'ai', agentId: 'a1', sessionId: 's2' })

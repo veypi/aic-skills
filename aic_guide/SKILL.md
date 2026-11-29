@@ -1,6 +1,6 @@
 ---
 name: aic_guide
-version: 1.1.1
+version: 1.1.2
 nickname: AIC 平台导览
 description: 给用户讲解 AIC 平台的手册——用 page 通道的 open/click/highlight 打开平台页面、点开折叠内容、聚光标注边讲边指；覆盖普通用户可见的全部路由（Agent/会话/任务/实时语音/技能/文件/设备/生成/模型/音色/网关/用量/额度/设置/公开页）、OS 窗口与侧边栏怎么用、对话界面要素，以及用法速查。当用户问「介绍一下这个平台」「带我逛逛」「AIC 怎么用」「平台有哪些功能」「窗口怎么用」时用。
 keywords: [aic, 平台, 导览, 讲解, 演示, 介绍, 导航, 高亮, 聚光, 点击, 窗口, 侧边栏, 启动器, 用法, 速查, 页面地图]
@@ -119,8 +119,8 @@ clean()
 | Agent 列表 | `/agents` | 你的 AI 伙伴 + 官方 Agent；可创建 |
 | 创建 Agent | `/agents/new` | 名称 / 模型 / 头像 / 系统提示词 / 工具 |
 | 会话页 | `/agents/{id}` | 对话主界面：会话切换、输入区、模型与权限、上下文占用 |
-| 会话（单个） | `/agents/{id}/conversations/{cid}` | 指定会话的对话界面（会话页落到具体会话时就是这个 URL） |
-| 会话记录 | `/agents/{id}/conversations` | 该 Agent 的全部会话 |
+| 会话（单个） | `/agents/{id}/sessions/{cid}` | 指定会话的对话界面（会话页落到具体会话时就是这个 URL） |
+| 会话记录 | `/agents/{id}/sessions` | 该 Agent 的全部会话 |
 | 实时语音 | `/agents/{id}/real` | Realtime 语音对话，边说边听 |
 | 任务 | `/agents/{id}/tasks` | 定时 / 后台任务：状态、目标、恢复、追消息 |
 | Agent 设置 | `/agents/{id}/settings` | 基本信息 / 系统提示词 / 工具 / 关联技能 / **记忆** |

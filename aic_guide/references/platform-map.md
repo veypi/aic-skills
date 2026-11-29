@@ -10,9 +10,9 @@
 | 路由 | 页面 | 讲什么 | 聚光点（实测） |
 | --- | --- | --- | --- |
 | `/agents/{agent_id}` | 会话页（对话主界面） | 当前 Agent、会话切换、输入区、模型与权限 | `.agent-trigger`（当前 Agent）、`.header-fill`（会话标题，**点击展开会话列表**）、`.header-action`（`+` 新建会话）、`.sessions-dropdown`（会话下拉容器，`show` 属性控显隐）、`.session-item`（单条会话）、`.session-title`、`.input-zone`、`.ta-box`（输入框）、`.attachments`、`.btn-icon`（麦克风）、`.grant-chip`（权限模式）、`.model-chip` / `.chip-name` / `.chip-level`（模型与思考档）、`.reasoning-range`、`.context-ring`（上下文占用） |
-| `/agents/{agent_id}/conversations/{conversation_id}` | 会话页（指定会话） | 指定会话的对话界面；聚光点同「会话页」 | 同上 |
+| `/agents/{agent_id}/sessions/{session_id}` | 会话页（指定会话） | 指定会话的对话界面；聚光点同「会话页」 | 同上 |
 | `/agents/{agent_id}/real` | 实时语音对话 | Realtime：开始/停止、音色、模型 | `.rt-avatar-wrap`、`.rt-controls`、`.rt-action`（开始/停止）、`.rt-model`、`.chip-voice`（音色） |
-| `/agents/{agent_id}/conversations` | 会话记录 | 该 Agent 的全部会话 | `.hero`、`.name-row`、`.avatar`、`.nav-actions`、`.v-btn.rounded-full` |
+| `/agents/{agent_id}/sessions` | 会话记录 | 该 Agent 的全部会话 | `.hero`、`.name-row`、`.avatar`、`.nav-actions`、`.v-btn.rounded-full` |
 | `/agents/{agent_id}/tasks` | 任务 | 定时 / 后台任务：状态、目标、恢复、追消息 | `.v-tab-item`（全部/活跃/已暂停/已关闭）、`.task-card`、`.task-card-title`、`.task-card-goal`、`.panel.sidebar`、`.pagination` |
 | `/agents/{agent_id}/settings` | Agent 设置 | 基本信息 / 系统提示词 / 工具 / 关联技能 / **记忆** | `.v-tab-item`（五个页签）、`.tab-panel:not([style*="display: none"])`（当前面板）、`.form-group`、`.model-chip`、`.voice-picker`（音色）、`.topbar-actions`（删除/取消/保存） |
 | `/agents` | Agent 列表 | 你的 AI 伙伴、官方 Agent、创建入口 | `.hero-title`、`.stat-chip`、`.agent-search`、`.agent-card`、`.card-name`、`.card-desc`、`.card-meta`（模型）、`button.v-btn.v-btn--colored`（创建 Agent） |

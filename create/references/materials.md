@@ -10,7 +10,7 @@
 | --- | --- |
 | `$fs` | 统一文件树：`readFile(path)`、`writeFile(path, content)`、`list(path)`、`stat(path)`、`mkdir(path)`、`remove(path)`、`move(src, dst)`；`pickFiles(options)` 弹选择器、`pickSavePath(options)` 只选路径（再自己 writeFile）、`resolve(path)` 取媒体 lease（用完 `close()`）、`transfer(src, dst)` 跨端复制 |
 | `$auth` | 用户/会话身份：`$auth.users.get(id)`（同步返回响应式对象）、`$auth.user` |
-| `$ai` | agent 与会话：`$ai.agents.get(id)`、`await $ai.agents.load(id, {force:true})`、`$ai.conversations.peek({sessionId})`、`await $ai.conversations.load({agentId, sessionId})`、`$ai.conversations.query({agentId})`、`$ai.messages.get({sessionId})`、`$ai.open({agentId})`（无头会话客户端）。**会话资源叫 `conversations`，不叫 `sessions`** |
+| `$ai` | agent 与会话：`$ai.agents.get(id)`、`await $ai.agents.load(id, {force:true})`、`$ai.sessions.peek({sessionId})`、`await $ai.sessions.load({agentId, sessionId})`、`$ai.sessions.query({agentId})`、`$ai.messages.get({sessionId})`、`$ai.open({agentId})`（无头会话客户端）。**会话资源叫 `sessions`，不叫 `conversations`** |
 | `$hosts` | 设备连接：`await $hosts.openTools(hostId)` 得到连接句柄，`execCall(script, {stdin})` 调设备命令，用完 `close()`；设备停用抛 `permission_denied`，离线抛 `unreachable` |
 | `$os` | 窗口与打开协议：`$mod.$os.open(url)` 打开应用或 `/fs/...` 文件；不要直接用包内绝对链接跳出去 |
 | `$skills` | 技能目录（查自己的/广场的技能） |

@@ -116,7 +116,7 @@ clean()
 | 组件 | 里面有什么 |
 | --- | --- |
 | `/page/agents/chat` | 会话页路由根 |
-| `/ai/box` | 对话外壳：`.conversation-shell`、`.grant-chip`、`.model-chip`、`.context-ring` |
+| `/ai/box` | 对话外壳：`.session-shell`、`.grant-chip`、`.model-chip`、`.context-ring` |
 | `/ai/chat/header` | `.header-fill`（会话标题，点击展开会话列表）、`.header-action`（+ 新建会话） |
 | `/ai/chat/sessions` | 会话下拉容器 `.sessions-dropdown`（`show` 属性控显隐）、`.session-list`、`.session-item`、`.session-title` |
 | `/ai/chat/agent_menu` | `.agent-trigger`、`.trigger-name`（当前 Agent） |

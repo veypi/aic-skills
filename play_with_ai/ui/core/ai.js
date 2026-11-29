@@ -4,7 +4,7 @@
 // 完整局面放在 reminders（system_reminder 注入，不污染对话正文）。
 //
 // 平台契约：$ai.open({agentId}) → client.attach(sessionId) → client.send({content, reminders})。
-// 展示信息（agent 名字 / 会话模型）同样只经平台 $ai 资源（agents / conversations），不走 fetch。
+// 展示信息（agent 名字 / 会话模型）同样只经平台 $ai 资源（agents / sessions），不走 fetch。
 
 export function createAI({ ai: aiService, notify } = {}) {
   const clients = new Map() // `${agentId}:${sessionId}` → client
@@ -53,8 +53,8 @@ export function createAI({ ai: aiService, notify } = {}) {
     if (sessionId) {
       try {
         const session =
-          aiService.conversations.peek({ sessionId }) ||
-          (agentId ? await aiService.conversations.load({ agentId, sessionId }) : null)
+          aiService.sessions.peek({ sessionId }) ||
+          (agentId ? await aiService.sessions.load({ agentId, sessionId }) : null)
         info.model = session?.model || ''
         info.title = session?.title || ''
       } catch (_) {

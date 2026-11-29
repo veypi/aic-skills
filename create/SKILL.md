@@ -1,6 +1,6 @@
 ---
 name: create
-version: 1.0.19
+version: 1.0.20
 nickname: create 技能包
 description: 创建或修改 AIC 扩展时使用——把需求拆成云端/界面/设备改动，覆盖技能包与数据、vhtml UI 与页面指令、Host/Pod 批量脚本、typed Profile、设备命令/服务及验收；平台自身代码开发或纯对话即可完成的任务不使用。
 keywords: [create, 扩展, 技能包, 界面, 档案, 规则, 设备, 命令, 服务, 模板, API, 批处理, 批量上传]
