@@ -52,10 +52,31 @@ func TestParseAllowsUIOnlyAndHostOnly(t *testing.T) {
 	}
 }
 
+// 未知字段被忽略而不是报错：包声明由平台与设备共用，平台新增字段
+// 不该让旧版设备把整包判为非法（2026-11-29 实测事故：平台加
+// ui.launcher 后，设备端严格解析报错 → pod 反复重建命令表 35806 次）。
+func TestParseIgnoresUnknownFields(t *testing.T) {
+	for _, input := range []string{
+		`{"schema":1,"ui":{"pages":{"index":{}}},"extra":true}`,
+		`{"schema":1,"ui":{"launcher":{"main":{"page":"index"}}},"host":{"x":{"run":["bin/x"]}}}`,
+		`{"schema":1,"future_top_level":{"a":1},"host":{"x":{"run":["bin/x"]}}}`,
+	} {
+		m, err := Parse([]byte(input))
+		if err != nil {
+			t.Errorf("%s: %v", input, err)
+			continue
+		}
+		if len(m.Host) > 0 {
+			if _, ok := m.Host["x"]; !ok {
+				t.Errorf("%s: host declaration lost", input)
+			}
+		}
+	}
+}
+
 func TestParseRejectsInvalidDeclarations(t *testing.T) {
 	cases := map[string]string{
 		"old commands":       `{"schema":1,"commands":{"hello":{"run":["hello"]}}}`,
-		"unknown field":      `{"schema":1,"ui":{"pages":{"index":{}}},"extra":true}`,
 		"trailing json":      `{"schema":1} {}`,
 		"bad page id":        `{"schema":1,"ui":{"pages":{"../index":{}}}}`,
 		"html page id":       `{"schema":1,"ui":{"pages":{"index.html":{}}}}`,

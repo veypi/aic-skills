@@ -5,15 +5,19 @@
 //   - aic-pod（设备端）用同一入口，只消费 Host 字段；
 //   - aic-skills 仓内契约测试直接调用本包，保证仓库内容过不了解析就过不了测试。
 //
-// 严格性：未知字段与旧结构（frontmatter ui、顶层 commands 等）直接报错，
-// 不做兼容解析。UI 声明即使在 pod 侧也会被校验——包契约只有一个。
+// 未知字段一律忽略，不报错：包声明由平台与设备共用，平台新增字段
+// （如 ui.launcher）不该让版本较旧的设备把整个包判为非法——那会让
+// 设备的命令表整体重建失败（2026-11-29 实测：平台加 launcher 字段后，
+// 设备端旧版解析器报错，pod 每 2 秒重试一次配置重载，累计 35806 次）。
+// 拼错字段名的代价（少声明一项）远小于版本不对齐的代价（整包报废）。
+//
+// 旧结构（frontmatter ui、顶层 commands 等）仍然报错：那些不是"未来
+// 的新字段"，而是已废弃的写法，必须让包作者改。
 package manifest
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/url"
 	"path"
 	"regexp"
@@ -78,16 +82,54 @@ var (
 	streamNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
-// Parse 严格解析并归一化包声明；未知字段和旧结构直接报错。
+// Parse 解析并归一化包声明；未知字段忽略，废弃结构直接报错。
 func Parse(data []byte) (*Manifest, error) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	var m Manifest
-	if err := dec.Decode(&m); err != nil {
+	// 废弃结构显式拒绝：顶层 commands（命令声明旧写法，已迁到 host 段）
+	// 与顶层 streams（流声明旧写法，已迁到 host 段内的 streams）。
+	// 它们不是"未来的新字段"，而是已废弃的写法，必须让包作者改。
+	// 其余未知字段一律忽略（见包注释）。
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
 		return nil, err
 	}
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return nil, fmt.Errorf("manifest contains trailing JSON")
+	if _, legacy := top["commands"]; legacy {
+		return nil, fmt.Errorf("manifest uses the removed top-level commands section; declare services under host")
+	}
+	if _, legacy := top["streams"]; legacy {
+		return nil, fmt.Errorf("manifest uses the removed top-level streams section; declare streams under the host service")
+	}
+	// 设备属主设置（cwd/env/no_sandbox）不属包声明面：包作者写了它们
+	// 意味着想改设备的执行环境，而那只能由设备属主在本地设置里做。
+	// 这些字段必须报错而不是被静默忽略——否则包作者以为设了 cwd，
+	// 实际命令在别的目录跑（静默失配比报错难查得多）。
+	var hostSection struct {
+		Host map[string]map[string]json.RawMessage `json:"host"`
+	}
+	if err := json.Unmarshal(data, &hostSection); err != nil {
+		return nil, err
+	}
+	for alias, service := range hostSection.Host {
+		for _, forbidden := range []string{"cwd", "env", "no_sandbox"} {
+			if _, present := service[forbidden]; present {
+				return nil, fmt.Errorf("host %s: %s is a device-owner setting, not a package declaration", alias, forbidden)
+			}
+		}
+		// 流声明里的 command 交叉引用（旧结构）已移除：流只能由服务自己
+		// 声明地址，包里不得再指向另一个命令。
+		if streams, ok := service["streams"]; ok {
+			var streamFields map[string]map[string]json.RawMessage
+			if err := json.Unmarshal(streams, &streamFields); err == nil {
+				for name, fields := range streamFields {
+					if _, cross := fields["command"]; cross {
+						return nil, fmt.Errorf("host %s stream %s: cross-referencing command is removed; the service owns its stream address", alias, name)
+					}
+				}
+			}
+		}
+	}
+	var m Manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, err
 	}
 	if m.Schema != 1 {
 		return nil, fmt.Errorf("unsupported manifest schema %d", m.Schema)
