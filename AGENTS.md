@@ -66,9 +66,9 @@ Boundary (contract truth: aic `docs/reference/skill.md`):
 ## Writing skill content
 
 - Frontmatter fields: `name` (required, == dir), `version` (required for published skills),
-  `nickname`, `description`, `keywords`, `icon` — nothing else. Page/component/opener
+  `nickname`, `description`, `keywords`, `icon` — nothing else. Page/opener
   declarations live in root `manifest.json` (schema 1): `ui.pages` (page id → `ui/<id>.html`),
-  `ui.components`, `ui.openers`; device commands in `host`. There is no launcher section:
+  `ui.openers`; device commands in `host`. There is no launcher section:
   `ui.pages` automatically become launcher subpages. The authoritative parser is
   `manifest/` (shared by aic and aic-pod); `manifest_contract_test.go` runs it over every
   builtin package and create template.

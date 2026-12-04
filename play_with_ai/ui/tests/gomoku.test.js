@@ -31,6 +31,8 @@ test('五连珠即胜，轮次交替', () => {
   assert.equal(res.winner, 'black')
   assert.match(res.note, /五连珠/)
   assert.equal(s.turn, 'black', '终局不再换边')
+  assert.equal(s.winLine.length, 5, '终局记录五连珠坐标')
+  for (const p of s.winLine) assert.equal(s.cells[p.y * 15 + p.x], 'black')
 })
 
 test('非法落子被拒（已有子 / 非己方回合）', () => {
@@ -66,4 +68,5 @@ test('落满棋盘为和棋', () => {
   assert.equal(res.over, true)
   assert.equal(res.winner, null)
   assert.match(res.note, /和棋/)
+  assert.equal(res.state.winLine, null, '和棋没有连珠')
 })

@@ -377,7 +377,12 @@ export function createSession({ game, store, ai, now = () => Date.now(), notify 
         return {
           id: s.id,
           name: s.name,
+          nameKey: s.nameKey || '',
           symbol: s.symbol,
+          // 界面展示用（可选）：徽标底色 / 徽标字色 / 徽标字
+          color: s.color || '',
+          ink: s.ink || '',
+          badge: s.badge || '',
           kind: ex ? ex.kind : 'open',
           who: ex ? (ex.kind === 'ai' ? 'AI' : '人类') : '空位',
           agentId: ex?.agentId || '',

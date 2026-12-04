@@ -1,3 +1,6 @@
+// 绘制公用件见 ./kit.js（木纹底、坐标、立体棋子、落子动效）
+import { TAU, clamp01, easeOutBack, wood, coords, stone, ripple, ring, dot } from './kit.js'
+
 // 五子棋：15×15，黑先，五连珠胜。
 //
 // 这是**游戏核心**：只管规则与局面，不关心对局由人还是由 AI 执行，也不关心人数。
@@ -8,15 +11,16 @@ export const name = '五子棋'
 export const nameKey = '_game.gomoku.name'
 
 // 席位：数量与含义由游戏自己定，公共组件不设上限（这里 2 人）
+// color/ink/badge 是给界面用的展示色（棋子色 / 徽标字色 / 徽标字）
 export const seats = [
-  { id: 'black', name: '黑方', nameKey: '_game.gomoku.seat.black', symbol: '●' },
-  { id: 'white', name: '白方', nameKey: '_game.gomoku.seat.white', symbol: '○' },
+  { id: 'black', name: '黑方', nameKey: '_game.gomoku.seat.black', symbol: '●', color: '#1d1d1f', ink: '#f5f5f7', badge: '' },
+  { id: 'white', name: '白方', nameKey: '_game.gomoku.seat.white', symbol: '○', color: '#f4f4f2', ink: '#1d1d1f', badge: '' },
 ]
 export const first = 'black'
 
 // 棋盘：cols×rows 个**交叉点**，落子与线条都落在交叉点上
 export const board = { cols: 15, rows: 15 }
-export const paddingRatio = 0.85 // 边距 = cell × ratio（给坐标标注留位）
+export const paddingRatio = 1.2 // 边距 = cell × ratio（给四边坐标标注留位）
 
 // 动作需要「起点+目标」两步（象棋类）还是单击即成（落子型）
 export const selectSource = false
@@ -42,6 +46,7 @@ export function newState() {
     lastMove: null, // {x,y}
     over: false,
     winner: null,
+    winLine: null, // 终局连珠坐标 [{x,y}...]（和棋/未终局为 null）
   }
 }
 
@@ -76,22 +81,23 @@ export function actors(state) {
   return [state.turn]
 }
 
-function winAt(cells, x, y, side) {
+// 以 (x,y) 为中心的连珠坐标（≥5 子）——没有则返回 null
+function lineAt(cells, x, y, side) {
   const dirs = [[1, 0], [0, 1], [1, 1], [1, -1]]
   for (const [dx, dy] of dirs) {
-    let n = 1
+    const pts = [{ x, y }]
     for (const s of [1, -1]) {
       let cx = x + dx * s
       let cy = y + dy * s
       while (cx >= 0 && cx < N && cy >= 0 && cy < N && cells[idx(cx, cy)] === side) {
-        n++
+        pts.push({ x: cx, y: cy })
         cx += dx * s
         cy += dy * s
       }
     }
-    if (n >= 5) return true
+    if (pts.length >= 5) return pts
   }
-  return false
+  return null
 }
 
 // 执行动作 → 新局面（非法动作在此抛错）
@@ -109,7 +115,8 @@ export function applyAction(state, action, actorSeatId) {
   let over = false
   let winner = null
   let note = ''
-  if (winAt(cells, to.x, to.y, side)) {
+  const line = lineAt(cells, to.x, to.y, side)
+  if (line) {
     over = true
     winner = side
     note = `五连珠！${seatName(side)}获胜。`
@@ -123,6 +130,7 @@ export function applyAction(state, action, actorSeatId) {
     lastMove: { x: to.x, y: to.y },
     over,
     winner,
+    winLine: line,
   }
   return { state: next, over, winner, note }
 }
@@ -147,66 +155,106 @@ export function textView(state) {
 }
 
 // 棋盘绘制：geom = {cell, pad, w, h}；交叉点在 pad + i*cell
-export function draw(g, state, geom) {
+//
+// fx（可选，页面传入的交互/动效状态）：
+//   pop        0..1 —— 上一手落子的入场进度（省略 = 已落定）
+//   hover      {x,y} | null —— 鼠标悬停的交叉点（画半透明预览子）
+//   selected   {x,y} | null
+//   candidates 动作数组 —— 画候选点
+export function draw(g, state, geom, fx = {}) {
   const { cell, pad, w, h } = geom
-  g.fillStyle = '#eec47e'
-  g.fillRect(0, 0, w, h)
-  g.fillStyle = '#7a5f33'
-  g.font = `${Math.max(10, Math.round(cell * 0.34))}px sans-serif`
-  g.textAlign = 'center'
-  g.textBaseline = 'middle'
-  for (let i = 0; i < N; i++) {
-    g.fillText(String.fromCharCode(65 + i), pad + i * cell, pad / 2)
-    g.fillText(String(N - i), pad / 2, pad + i * cell)
-  }
-  g.strokeStyle = '#6b5330'
-  g.lineWidth = 1
-  for (let i = 0; i < N; i++) {
+  const right = pad + (N - 1) * cell
+  const bottom = pad + (N - 1) * cell
+
+  wood(g, w, h)
+  coords(g, geom, {
+    cols: N,
+    rows: N,
+    colLabel: (i) => String.fromCharCode(65 + i),
+    rowLabel: (j) => String(N - j),
+  })
+
+  // 外框加粗（用 strokeRect，不与网格线混在一起）
+  g.strokeStyle = 'rgba(70, 44, 16, 0.92)'
+  g.lineWidth = Math.max(1.6, cell * 0.075)
+  g.strokeRect(pad, pad, right - pad, bottom - pad)
+  g.strokeStyle = 'rgba(70, 44, 16, 0.6)'
+  g.lineWidth = Math.max(1, cell * 0.035)
+  for (let i = 1; i < N - 1; i++) {
     const p = pad + i * cell
     g.beginPath()
-    g.moveTo(pad, p)
-    g.lineTo(pad + (N - 1) * cell, p)
+    g.moveTo(p, pad)
+    g.lineTo(p, bottom)
     g.stroke()
     g.beginPath()
-    g.moveTo(p, pad)
-    g.lineTo(p, pad + (N - 1) * cell)
+    g.moveTo(pad, p)
+    g.lineTo(right, p)
     g.stroke()
   }
-  g.fillStyle = '#6b5330'
-  for (const sx of [3, 7, 11]) {
-    for (const sy of [3, 7, 11]) {
-      g.beginPath()
-      g.arc(pad + sx * cell, pad + sy * cell, Math.max(2, cell * 0.1), 0, Math.PI * 2)
-      g.fill()
-    }
+
+  // 星位：四星 + 天元
+  g.fillStyle = 'rgba(70, 44, 16, 0.92)'
+  for (const [sx, sy] of [[3, 3], [11, 3], [3, 11], [11, 11], [7, 7]]) {
+    g.beginPath()
+    g.arc(pad + sx * cell, pad + sy * cell, Math.max(2.2, cell * 0.11), 0, TAU)
+    g.fill()
   }
+
+  // 终局连珠：先在棋子下面铺一条柔光带
+  const line = state.winLine
+  if (line && line.length) {
+    const a = line[0]
+    const b = line[line.length - 1]
+    g.save()
+    g.lineCap = 'round'
+    g.strokeStyle = 'rgba(255, 214, 102, 0.6)'
+    g.lineWidth = cell * 0.5
+    g.beginPath()
+    g.moveTo(pad + a.x * cell, pad + a.y * cell)
+    g.lineTo(pad + b.x * cell, pad + b.y * cell)
+    g.stroke()
+    g.restore()
+  }
+
+  // 棋子（上一手带弹入）
+  const pop = fx.pop == null ? 1 : clamp01(fx.pop)
+  const last = state.lastMove
   for (let i = 0; i < state.cells.length; i++) {
     const v = state.cells[i]
     if (!v) continue
-    const x = pad + (i % N) * cell
-    const y = pad + Math.floor(i / N) * cell
-    const r = cell * 0.44
-    const grad = g.createRadialGradient(x - r / 3, y - r / 3, r / 6, x, y, r)
-    if (v === 'black') {
-      grad.addColorStop(0, '#666')
-      grad.addColorStop(1, '#111')
-    } else {
-      grad.addColorStop(0, '#fff')
-      grad.addColorStop(1, '#cfcfcf')
-    }
+    const cx = i % N
+    const cy = Math.floor(i / N)
+    const isLast = last && last.x === cx && last.y === cy
+    const k = isLast && pop < 1 ? easeOutBack(pop) : 1
+    stone(g, pad + cx * cell, pad + cy * cell, cell * 0.44 * k, v)
+  }
+  if (last && pop < 1) ripple(g, pad + last.x * cell, pad + last.y * cell, cell * 0.44, pop)
+
+  // 终局连珠：细线穿珠 + 每颗加金环
+  if (line && line.length) {
+    const a = line[0]
+    const b = line[line.length - 1]
+    g.save()
+    g.lineCap = 'round'
+    g.strokeStyle = 'rgba(229, 72, 77, 0.95)'
+    g.lineWidth = Math.max(2, cell * 0.1)
     g.beginPath()
-    g.arc(x, y, r, 0, Math.PI * 2)
-    g.fillStyle = grad
-    g.fill()
-    g.strokeStyle = v === 'black' ? '#000' : '#aaa'
+    g.moveTo(pad + a.x * cell, pad + a.y * cell)
+    g.lineTo(pad + b.x * cell, pad + b.y * cell)
     g.stroke()
+    g.restore()
+    for (const p of line) ring(g, pad + p.x * cell, pad + p.y * cell, cell * 0.47, 'rgba(255, 214, 102, 0.95)', Math.max(2, cell * 0.08))
   }
-  if (state.lastMove) {
-    g.beginPath()
-    g.arc(pad + state.lastMove.x * cell, pad + state.lastMove.y * cell, Math.max(2, cell * 0.15), 0, Math.PI * 2)
-    g.fillStyle = '#d33'
-    g.fill()
+
+  // 悬停预览：当前行动方的半透明棋子
+  const hv = fx.hover
+  if (hv && !state.over && !state.cells[idx(hv.x, hv.y)]) {
+    stone(g, pad + hv.x * cell, pad + hv.y * cell, cell * 0.44, state.turn, 0.42)
   }
+
+  // 选中与候选点（落子型游戏一般用不到，保留给通用交互）
+  if (fx.selected) ring(g, pad + fx.selected.x * cell, pad + fx.selected.y * cell, cell * 0.48, 'rgba(59, 130, 246, 0.95)', 2)
+  for (const a of fx.candidates || []) dot(g, pad + a.to.x * cell, pad + a.to.y * cell, Math.max(3, cell * 0.13), 'rgba(34, 139, 94, 0.9)')
 }
 
 // 像素 → 交叉点

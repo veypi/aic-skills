@@ -29,7 +29,7 @@
 | --- | --- |
 | `id` | 游戏标识（`start({game: '<id>'})` 用它） |
 | `name` | 显示名（按钮、标题） |
-| `seats` | 席位数组 `[{id, name, symbol}]`——**数量由游戏自己定，框架不设上限**（最低两人） |
+| `seats` | 席位数组 `[{id, name, symbol}]`——**数量由游戏自己定，框架不设上限**（最低两人）。可选展示字段：`nameKey`（i18n key）、`color` / `ink` / `badge`（界面徽标的底色 / 字色 / 字） |
 | `first` | 先手席位 id |
 | `board` | `{cols, rows}`：交叉点数量（落子与线条都落在交叉点上） |
 | `newState()` | 新局面：至少含 `turn`（当前待行动席位 id）与局面数据 |
@@ -38,7 +38,7 @@
 | `legalActions(state, seatId)` | 该席位此刻的合法动作数组；不是它的回合返回 `[]` |
 | `applyAction(state, action, actorSeatId)` | 执行动作 → `{state, over, winner, note}`；非法动作在此 `throw new Error('原因')`（原因会原样回给 AI） |
 | `textView(state)` | 局面文本（进 system_reminder，AI 靠它读盘） |
-| `draw(g, state, geom)` | 绘制到 canvas 2d 上下文 |
+| `draw(g, state, geom, fx?)` | 绘制到 canvas 2d 上下文。`geom = {cell, pad, w, h}`（CSS 像素，页面已按 devicePixelRatio 设好 transform）；`fx` 是页面传入的交互/动效状态，见下 |
 | `cellAt(geom, px, py)` | 像素 → 交叉点 `{x, y}` 或 `null` |
 
 ### 选填
@@ -69,7 +69,23 @@
 ### 局面对象
 
 `state` 必须是**可 JSON 序列化**的纯数据（存档直接存它）：局面 + `turn` + `over` / `winner` + `lastMove`。
-不要把类实例、函数、Map 放进 state。
+不要把类实例、函数、Map 放进 state。可以加自己的纯数据字段（如五子棋的 `winLine` 连珠坐标），
+但 `newState()` 与 `applyAction()` 返回的局面必须**字段集合一致**（存档按 `newState()` 的形状校验）。
+
+### 绘制与动效（fx）
+
+页面把交互/动效状态作为第 4 个参数传给 `draw`，游戏核心自己决定怎么画（页面不再兜底绘制）：
+
+| fx 字段 | 含义 |
+| --- | --- |
+| `pop` | `0..1`——上一手落子的入场进度（省略 = 已落定）；用于弹入 + 涟漪 |
+| `hover` | `{x, y}` 或 `null`——鼠标悬停的交叉点（预览落点 / 高亮可点的东西） |
+| `selected` | `{x, y}` 或 `null`——已选中的棋子（选子型游戏） |
+| `candidates` | 动作数组——当前选子的合法目标 |
+
+不实现 `fx` 的游戏只是没有悬停预览与落子动效，不影响对局。
+公共绘制件在 `ui/games/kit.js`：`wood`（木纹底）、`coords`（四边坐标）、`stone` / `plaque`（立体棋子 / 象棋木牌）、
+`ripple`、`ring`、`dot`、`corner`、`posMark`、`easeOutBack`、`clamp01`——直接 import 即可，别重复造。
 
 ## 公共组件已经替你做的事
 

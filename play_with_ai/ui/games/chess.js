@@ -1,3 +1,6 @@
+// 绘制公用件见 ./kit.js（木纹底、坐标、木牌棋子、落子动效）
+import { TAU, KAITI, clamp01, easeOutBack, wood, coords, plaque, ripple, ring, dot, corner, posMark } from './kit.js'
+
 // 象棋（中国象棋）：9×10 线制，红先，将死/困毙判负。
 //
 // 这是**游戏核心**：只管规则与局面，不关心对局由人还是由 AI 执行，也不关心人数。
@@ -7,14 +10,16 @@ export const id = 'chess'
 export const name = '象棋'
 export const nameKey = '_game.chess.name'
 
+// 席位：数量与含义由游戏自己定，公共组件不设上限（这里 2 人）
+// color/ink/badge 是给界面用的展示色（徽标底色 / 徽标字色 / 徽标字）
 export const seats = [
-  { id: 'red', name: '红方', nameKey: '_game.chess.seat.red', symbol: '红' },
-  { id: 'black', name: '黑方', nameKey: '_game.chess.seat.black', symbol: '黑' },
+  { id: 'red', name: '红方', nameKey: '_game.chess.seat.red', symbol: '红', color: '#c0392b', ink: '#fff7e8', badge: '帅' },
+  { id: 'black', name: '黑方', nameKey: '_game.chess.seat.black', symbol: '黑', color: '#262626', ink: '#fff7e8', badge: '将' },
 ]
 export const first = 'red'
 
 export const board = { cols: 9, rows: 10 }
-export const paddingRatio = 0.7
+export const paddingRatio = 1.1 // 边距 = cell × ratio（给四边坐标标注留位）
 export const selectSource = true // 选子 → 目标，两步
 
 export const moveSyntax = 'b1c3（起点列字母 a-i + 行号 1-10，再接终点；列按红方视角自左向右，行号自下向上）'
@@ -335,87 +340,148 @@ export function textView(state) {
   return out
 }
 
+// 炮位与兵/卒位（画棋盘上的小折线标记）
+const MARKS = [
+  [1, 2], [7, 2], [1, 7], [7, 7],
+  [0, 3], [2, 3], [4, 3], [6, 3], [8, 3],
+  [0, 6], [2, 6], [4, 6], [6, 6], [8, 6],
+]
+
 // 棋盘绘制：geom = {cell, pad, w, h}
-export function draw(g, state, geom) {
+//
+// 棋盘按**红方在下**画（与 textView / SKILL.md 的坐标一致）：行号 1 在下、
+// 10 在上，列 a-i 自左向右。
+//
+// fx（可选，页面传入的交互/动效状态）：
+//   pop        0..1 —— 上一手落子的入场进度（省略 = 已落定）
+//   hover      {x,y} | null —— 鼠标悬停的交叉点
+//   selected   {x,y} | null —— 已选中的己方棋子
+//   candidates 动作数组 —— 该子的合法目标（空位画点、可吃画红圈）
+export function draw(g, state, geom, fx = {}) {
   const { cell, pad, w, h } = geom
-  const right = pad + (COLS - 1) * cell
-  const top = pad + (ROWS - 1) * cell
-  g.fillStyle = '#eec47e'
-  g.fillRect(0, 0, w, h)
-  g.strokeStyle = '#6b5330'
-  g.lineWidth = 1
-  for (let i = 0; i < COLS; i++) {
-    const x = pad + i * cell
-    g.beginPath()
-    g.moveTo(x, pad)
-    g.lineTo(x, top)
-    g.stroke()
-  }
+  const X = (x) => pad + x * cell
+  const Y = (y) => pad + (ROWS - 1 - y) * cell
+  const right = X(COLS - 1)
+  const bottom = Y(0)
+
+  wood(g, w, h)
+  coords(g, geom, {
+    cols: COLS,
+    rows: ROWS,
+    colLabel: (i) => String.fromCharCode(97 + i),
+    rowLabel: (j) => String(j + 1),
+    flip: true,
+  })
+
+  const ink = 'rgba(70, 44, 16, 0.66)'
+  g.strokeStyle = ink
+  g.lineWidth = Math.max(1, cell * 0.035)
+  // 横线 10 条
   for (let j = 0; j < ROWS; j++) {
-    const y = pad + j * cell
     g.beginPath()
-    g.moveTo(pad, y)
-    g.lineTo(right, y)
+    g.moveTo(pad, Y(j))
+    g.lineTo(right, Y(j))
     g.stroke()
   }
+  // 竖线：边线贯通，内线在河界处断开
+  for (let i = 0; i < COLS; i++) {
+    if (i === 0 || i === COLS - 1) {
+      g.beginPath()
+      g.moveTo(X(i), pad)
+      g.lineTo(X(i), bottom)
+      g.stroke()
+      continue
+    }
+    g.beginPath()
+    g.moveTo(X(i), pad)
+    g.lineTo(X(i), Y(5))
+    g.stroke()
+    g.beginPath()
+    g.moveTo(X(i), Y(4))
+    g.lineTo(X(i), bottom)
+    g.stroke()
+  }
+  // 外框加粗
+  g.strokeStyle = 'rgba(70, 44, 16, 0.92)'
+  g.lineWidth = Math.max(1.6, cell * 0.075)
+  g.strokeRect(pad, pad, right - pad, bottom - pad)
   // 九宫斜线
+  g.strokeStyle = ink
+  g.lineWidth = Math.max(1, cell * 0.035)
   g.beginPath()
-  g.moveTo(pad + 3 * cell, pad)
-  g.lineTo(pad + 5 * cell, pad + 2 * cell)
-  g.moveTo(pad + 5 * cell, pad)
-  g.lineTo(pad + 3 * cell, pad + 2 * cell)
-  g.moveTo(pad + 3 * cell, top - 2 * cell)
-  g.lineTo(pad + 5 * cell, top)
-  g.moveTo(pad + 5 * cell, top - 2 * cell)
-  g.lineTo(pad + 3 * cell, top)
+  g.moveTo(X(3), Y(9))
+  g.lineTo(X(5), Y(7))
+  g.moveTo(X(5), Y(9))
+  g.lineTo(X(3), Y(7))
+  g.moveTo(X(3), Y(2))
+  g.lineTo(X(5), Y(0))
+  g.moveTo(X(5), Y(2))
+  g.lineTo(X(3), Y(0))
   g.stroke()
+  // 炮位 / 兵位标记
+  for (const [mx, my] of MARKS) posMark(g, X(mx), Y(my), cell, pad, pad, right, bottom)
   // 楚河汉界
-  g.fillStyle = '#7a5f33'
-  g.font = `${Math.max(12, Math.round(cell * 0.46))}px sans-serif`
+  g.fillStyle = 'rgba(88, 56, 20, 0.82)'
+  g.font = `600 ${Math.max(11, Math.round(cell * 0.42))}px ${KAITI}`
   g.textAlign = 'center'
   g.textBaseline = 'middle'
-  g.fillText('楚 河', pad + 2 * cell, pad + 4.5 * cell)
-  g.fillText('汉 界', pad + 6 * cell, pad + 4.5 * cell)
+  g.fillText('楚 河', X(2), Y(4.5))
+  g.fillText('汉 界', X(6), Y(4.5))
 
-  // 棋子
+  // 悬停：己方棋子或可走目标画一层淡底
+  const hv = fx.hover
+  if (hv && !state.over) {
+    const p = state.cells[idx(hv.x, hv.y)]
+    const mine = !!p && p.s === state.turn
+    const target = (fx.candidates || []).some((a) => a.to.x === hv.x && a.to.y === hv.y)
+    if (mine || target) {
+      g.save()
+      g.fillStyle = mine ? 'rgba(59, 130, 246, 0.16)' : 'rgba(34, 139, 94, 0.2)'
+      g.beginPath()
+      g.arc(X(hv.x), Y(hv.y), cell * 0.48, 0, TAU)
+      g.fill()
+      g.restore()
+    }
+  }
+
+  // 棋子（上一手带弹入；选中的子略微抬起）
+  const pop = fx.pop == null ? 1 : clamp01(fx.pop)
+  const last = state.lastMove
+  const sel = fx.selected
   for (let y = 0; y < ROWS; y++) {
     for (let x = 0; x < COLS; x++) {
       const p = state.cells[idx(x, y)]
       if (!p) continue
-      const cx = pad + x * cell
-      const cy = pad + y * cell
-      const r = cell * 0.42
-      g.beginPath()
-      g.arc(cx, cy, r, 0, Math.PI * 2)
-      g.fillStyle = '#f6e3bd'
-      g.fill()
-      g.lineWidth = Math.max(1, cell * 0.06)
-      g.strokeStyle = p.s === 'red' ? '#a8321f' : '#2b2b2b'
-      g.stroke()
-      g.fillStyle = p.s === 'red' ? '#a8321f' : '#1a1a1a'
-      g.font = `600 ${Math.max(12, Math.round(cell * 0.5))}px sans-serif`
-      g.textAlign = 'center'
-      g.textBaseline = 'middle'
-      g.fillText(CHAR[p.s][p.t], cx, cy + 1)
+      const isTo = !!last && last.to.x === x && last.to.y === y
+      const isSel = !!sel && sel.x === x && sel.y === y
+      let k = 1
+      if (isTo && pop < 1) k = easeOutBack(pop)
+      if (isSel) k *= 1.08
+      plaque(g, X(x), Y(y), cell * 0.42 * k, CHAR[p.s][p.t], p.s)
+      if (isSel) ring(g, X(x), Y(y), cell * 0.5, 'rgba(59, 130, 246, 0.95)', Math.max(2, cell * 0.07))
     }
   }
-  // 上一步标记
-  if (state.lastMove) {
-    g.strokeStyle = '#d33'
-    g.lineWidth = Math.max(1, cell * 0.05)
-    for (const c of [state.lastMove.from, state.lastMove.to]) {
-      g.strokeRect(pad + c.x * cell - cell * 0.46, pad + c.y * cell - cell * 0.46, cell * 0.92, cell * 0.92)
-    }
+  if (last && pop < 1) ripple(g, X(last.to.x), Y(last.to.y), cell * 0.42, pop)
+
+  // 合法目标：空位画点，可吃画红圈
+  for (const a of fx.candidates || []) {
+    if (state.cells[idx(a.to.x, a.to.y)]) ring(g, X(a.to.x), Y(a.to.y), cell * 0.47, 'rgba(229, 72, 77, 0.95)', Math.max(2, cell * 0.07))
+    else dot(g, X(a.to.x), Y(a.to.y), Math.max(3, cell * 0.13), 'rgba(34, 139, 94, 0.88)')
   }
+  // 上一手标记：起点与终点各一组四角括号
+  if (last) {
+    const col = 'rgba(229, 72, 77, 0.95)'
+    const lw = Math.max(2, cell * 0.07)
+    corner(g, X(last.from.x), Y(last.from.y), cell * 0.46, col, lw)
+    corner(g, X(last.to.x), Y(last.to.y), cell * 0.46, col, lw)
+  }
+
   // 将军：被将一方的王高亮
   if (state.check) {
     const k = kingPos(state.cells, state.turn)
     if (k) {
-      g.strokeStyle = '#d33'
-      g.lineWidth = Math.max(2, cell * 0.09)
-      g.beginPath()
-      g.arc(pad + k.x * cell, pad + k.y * cell, cell * 0.5, 0, Math.PI * 2)
-      g.stroke()
+      ring(g, X(k.x), Y(k.y), cell * 0.5, 'rgba(229, 72, 77, 0.9)', Math.max(2.5, cell * 0.1))
+      ring(g, X(k.x), Y(k.y), cell * 0.57, 'rgba(229, 72, 77, 0.35)', Math.max(1.5, cell * 0.05))
     }
   }
 }
@@ -423,7 +489,7 @@ export function draw(g, state, geom) {
 export function cellAt(geom, px, py) {
   const { cell, pad } = geom
   const x = Math.round((px - pad) / cell)
-  const y = Math.round((py - pad) / cell)
+  const y = ROWS - 1 - Math.round((py - pad) / cell)
   if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return null
   return { x, y }
 }

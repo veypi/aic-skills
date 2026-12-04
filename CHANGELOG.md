@@ -4,6 +4,19 @@
 
 两个版本面：**模块版本**（本文件 / tag `vX.Y.Z`，Go 依赖面）与**技能版本**（各 `SKILL.md` frontmatter 的 `version:`，进入 `skills.builtin` 指纹）。内容更新 bump 技能版本以触发自动定版；事件执行时无条件整包覆盖，不做版本大小比较。契约或结构变化 bump 模块版本。
 
+## 0.4.11 — 2026-12-05
+
+- **manifest 删除 `ui.components`**：`UI.Components` 字段、`Component` 类型与路径校验移除（未知字段
+  本就忽略，仍写 `ui.components` 的包不会变非法）。aic `libs/skillhub` 的 `ComponentContribution`
+  别名同步删除。
+- **`create` 手册与 Profile 模板对齐平台现行模型**：Profile 侧 `registry.components` 与文档 `base`
+  字段已由平台删除，`references/ui-profile.md`、模板与示例同步改写（临时档 → sessionStorage 工作
+  副本；来源选择为一次性入口；具名档缺失回落默认档）；`templates/profile/components.json` 删除。
+  技能版本 `create` 1.0.20 → 1.0.21。
+- **`play_with_ai` 棋盘重做**：抽出 `ui/games/kit.js` 公用绘制件（木纹底、坐标标注、立体棋子/木牌、
+  落子动效与标记），五子棋与象棋重写为立体棋盘；界面改为标签页布局并新增战绩统计、音效开关、
+  手数标注与重新开始。技能版本 `play_with_ai` 1.0.9 → 1.0.10。
+
 ## 0.4.10 — 2026-11-30
 
 - **会话资源名改回 `sessions`**（配合平台改名）：`create`（1.0.19 → 1.0.20）、`play_with_ai`

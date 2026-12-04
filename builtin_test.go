@@ -189,7 +189,7 @@ func TestCreateUsesCurrentUIAndProfileContracts(t *testing.T) {
 			t.Errorf("%s does not use the verified exec actions outlet", path)
 		}
 	}
-	for _, path := range []string{"templates/profile/alias.json", "templates/profile/slot.json", "templates/profile/components.json"} {
+	for _, path := range []string{"templates/profile/alias.json", "templates/profile/slot.json"} {
 		readSkillFile(t, dir, path)
 	}
 	if notes := readSkillFile(t, dir, "examples/notes/ui/index.html"); !strings.Contains(notes, "content.text") {

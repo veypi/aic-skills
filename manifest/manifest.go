@@ -36,18 +36,12 @@ type Manifest struct {
 }
 
 type UI struct {
-	Pages      map[string]Page      `json:"pages,omitempty"`
-	Components map[string]Component `json:"components,omitempty"`
-	Openers    map[string]Opener    `json:"openers,omitempty"`
+	Pages   map[string]Page   `json:"pages,omitempty"`
+	Openers map[string]Opener `json:"openers,omitempty"`
 }
 
 type Page struct {
 	Desc string `json:"desc,omitempty"`
-}
-
-type Component struct {
-	Component string `json:"component"`
-	Name      string `json:"name,omitempty"`
 }
 
 type Opener struct {
@@ -151,16 +145,6 @@ func normalizeUI(ui *UI) error {
 		page.Desc = strings.TrimSpace(page.Desc)
 		ui.Pages[id] = page
 	}
-	for id, item := range ui.Components {
-		if !localIDPattern.MatchString(id) {
-			return fmt.Errorf("ui component %q: invalid local id", id)
-		}
-		if err := validComponentPath(item.Component); err != nil {
-			return fmt.Errorf("ui component %q: %w", id, err)
-		}
-		item.Name = strings.TrimSpace(item.Name)
-		ui.Components[id] = item
-	}
 	for id, item := range ui.Openers {
 		if !localIDPattern.MatchString(id) {
 			return fmt.Errorf("ui opener %q: invalid local id", id)
@@ -249,21 +233,6 @@ func validPageID(id string) error {
 	for _, segment := range strings.Split(id, "/") {
 		if segment == "" || segment == "." || segment == ".." {
 			return fmt.Errorf("invalid page id")
-		}
-	}
-	return nil
-}
-
-func validComponentPath(value string) error {
-	if value == "" || strings.HasPrefix(value, "/") || strings.ContainsAny(value, "\\?#") || !strings.HasSuffix(value, ".html") {
-		return fmt.Errorf("component must be a relative .html path")
-	}
-	if path.Clean(value) != value {
-		return fmt.Errorf("component must be a clean relative path")
-	}
-	for _, segment := range strings.Split(value, "/") {
-		if segment == "" || segment == "." || segment == ".." {
-			return fmt.Errorf("component must be a clean relative path")
 		}
 	}
 	return nil

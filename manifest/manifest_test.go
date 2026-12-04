@@ -10,7 +10,6 @@ func TestParseUIAndHost(t *testing.T) {
 		"schema":1,
 		"ui":{
 			"pages":{"index":{"desc":" Home "},"admin/panel":{}},
-			"components":{"dock":{"component":"dock.html"}},
 			"openers":{"web":{"page":"index","match":{"schemes":["HTTPS","http"]}},
 				"drawing":{"page":"index","match":{"prefixes":["/fs/"],"extensions":[".DRAWIO"]}}}
 		},
@@ -59,6 +58,7 @@ func TestParseIgnoresUnknownFields(t *testing.T) {
 	for _, input := range []string{
 		`{"schema":1,"ui":{"pages":{"index":{}}},"extra":true}`,
 		`{"schema":1,"ui":{"launcher":{"main":{"page":"index"}}},"host":{"x":{"run":["bin/x"]}}}`,
+		`{"schema":1,"ui":{"pages":{"index":{}},"components":{"dock":{"component":"dock.html"}}}}`,
 		`{"schema":1,"future_top_level":{"a":1},"host":{"x":{"run":["bin/x"]}}}`,
 	} {
 		m, err := Parse([]byte(input))
@@ -80,7 +80,6 @@ func TestParseRejectsInvalidDeclarations(t *testing.T) {
 		"trailing json":      `{"schema":1} {}`,
 		"bad page id":        `{"schema":1,"ui":{"pages":{"../index":{}}}}`,
 		"html page id":       `{"schema":1,"ui":{"pages":{"index.html":{}}}}`,
-		"bad component path": `{"schema":1,"ui":{"components":{"dock":{"component":"../dock.html"}}}}`,
 		"bad opener page":    `{"schema":1,"ui":{"pages":{"index":{}},"openers":{"web":{"page":"missing","match":{"schemes":["https"]}}}}}`,
 		"empty match":        `{"schema":1,"ui":{"pages":{"index":{}},"openers":{"web":{"page":"index","match":{}}}}}`,
 		"wild match":         `{"schema":1,"ui":{"pages":{"index":{}},"openers":{"web":{"page":"index","match":{"schemes":["*"]}}}}}`,

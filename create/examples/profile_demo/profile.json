@@ -1,8 +1,6 @@
 {
   "v": 1,
-  "base": "",
   "registry": {
-    "components": {},
     "openers": [],
     "aliases": [
       { "match": "/ai/box.html", "url": "/ai/box.html" }

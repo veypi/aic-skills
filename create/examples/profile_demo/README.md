@@ -8,7 +8,7 @@
 | `registry.slots` | 给 `/ai/msg/tools/exec.html` 的真实 `actions` 插槽填自己的片段 | 片段必须**纯结构**（无脚本/无数据绑定）且放本人空间；apply 后用 `profile({action: 'inspect'})` 确认 `hit:true` |
 | `layout` | 窗口树与窗口记录 | 独立于 registry，由 OS 布局管道消费 |
 
-`components` 当前只保存贡献声明，不自动装配；`openers` 是会实际生效的有序规则表，不是“只保存”的贡献引用；aliases/slots 的修改需要 apply/reload。Launcher 没有 registry 声明面。
+`openers` 是会实际生效的有序规则表；aliases/slots 的修改需要 apply/reload。Launcher 没有 registry 声明面。
 
 ## 用起来
 

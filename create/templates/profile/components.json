@@ -1,9 +1,0 @@
-{
-  "v": 1,
-  "base": "",
-  "registry": {
-    "components": {
-      "os.dock": "your-skill:dock"
-    }
-  }
-}

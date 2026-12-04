@@ -1,6 +1,6 @@
 ---
 name: create
-version: 1.0.20
+version: 1.0.21
 nickname: create 技能包
 description: 创建或修改 AIC 扩展时使用——把需求拆成云端/界面/设备改动，覆盖技能包与数据、vhtml UI 与页面指令、Host/Pod 批量脚本、typed Profile、设备命令/服务及验收；平台自身代码开发或纯对话即可完成的任务不使用。
 keywords: [create, 扩展, 技能包, 界面, 档案, 规则, 设备, 命令, 服务, 模板, API, 批处理, 批量上传]
@@ -63,7 +63,7 @@ AIC 的扩展落在三个端上，每端有自己的持久化机制和交互协�
 2. 授权：`grant fs /skills/{skill_id}`
 3. 写文件：fs 工具写 `/skills/{skill_id}/...`（fs 路径，与页面 URL 不同段）
 4. 写包根 `manifest.json`（schema 1）：页面清单进 `ui.pages`（页面 id → 包内
-   `ui/<id>.html`）；组件贡献进 `ui.components`，打开规则进 `ui.openers`；设备命令进
+   `ui/<id>.html`）；打开规则进 `ui.openers`；设备命令进
    `host`。可复制 `templates/skill/manifest.json`。**没有 `ui.pages` 的包不出 UI 徽标、
    不进 launcher 子页面树**；frontmatter 不承担这些声明。
 
