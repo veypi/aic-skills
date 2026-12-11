@@ -4,6 +4,12 @@
 
 两个版本面：**模块版本**（本文件 / tag `vX.Y.Z`，Go 依赖面）与**技能版本**（各 `SKILL.md` frontmatter 的 `version:`，进入 `skills.builtin` 指纹）。内容更新 bump 技能版本以触发自动定版；事件执行时无条件整包覆盖，不做版本大小比较。契约或结构变化 bump 模块版本。
 
+## 0.4.12 — 2026-12-12
+
+- **`office_studio` 接入 CSV**：Excel 工作台支持打开 / 编辑 / 保存 `.csv`（新增 `ui/csv.js`，
+  与 xlsx 走同一套编辑器与另存契约），首页与文件选择器识别 csv。技能版本 `office_studio`
+  1.0.11 → 1.0.12。回归：`office_studio/ui/csv.test.js`、`routing.test.js`。
+
 ## 0.4.11 — 2026-12-05
 
 - **manifest 删除 `ui.components`**：`UI.Components` 字段、`Component` 类型与路径校验移除（未知字段
