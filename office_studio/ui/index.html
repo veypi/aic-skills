@@ -109,7 +109,7 @@
   onOpen = async () => {
     try {
       home_err = ''
-      const file = await $mod.$fs.pickFiles({accept: ['.xlsx', '.docx'], multiple: false})
+      const file = await $mod.$fs.pickFiles({accept: ['.xlsx', '.docx', '.csv'], multiple: false})
       if (file) go(file.path)
     } catch (error) { home_err = $t('home.open_failed') + errMsg(error) }
   }
@@ -136,7 +136,7 @@
   }
 
   pageDesc = {
-    desc: 'Office Studio 首页：统一打开/新建 xlsx、docx，展示共享最近打开历史',
+    desc: 'Office Studio 首页：统一打开 xlsx / docx / csv、新建 xlsx / docx，展示共享最近打开历史',
     commands: [
       {name: 'status', desc: '首页状态（最近打开列表）', handler: async () => ({ok: true, recent: loadRecent().map(r => ({path: r.path, name: r.name, kind: r.kind}))})},
     ],

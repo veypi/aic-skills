@@ -9,10 +9,10 @@ export const RECENT_MAX = 10
 
 const norm = (p) => String(p || '').replace(/^\/fs(?=\/)/, '')
 
-/** 扩展名 → 类型（'excel' | 'word' | ''）；只认本包真正支持的两种格式 */
+/** 扩展名 → 类型（'excel' | 'word' | ''）；只认本包真正支持的格式 */
 export function kindOf(path) {
   const name = String(path || '').split('/').filter(Boolean).pop() || ''
-  if (/\.xlsx$/i.test(name)) return 'excel'
+  if (/\.(xlsx|csv)$/i.test(name)) return 'excel'
   if (/\.docx$/i.test(name)) return 'word'
   return ''
 }

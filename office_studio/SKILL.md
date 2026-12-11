@@ -1,9 +1,9 @@
 ---
 name: office_studio
-version: 1.0.11
+version: 1.0.12
 nickname: Office Studio
-description: Office 文档工作台：打开、编辑、保存真实 office 文件（xlsx/docx），AI 与用户共用同一编辑器协作。当前已接入 Excel（xlsx 编辑）与 Word（docx 审阅/表格编辑/插图，红字修订），含统一首页（打开/新建 + 共享历史）
-keywords: [office, excel, xlsx, word, docx, 表格, 文档, 电子表格, 编辑器, 工作簿, 审阅, 修订, 新建, 首页, 历史, 契约]
+description: Office 文档工作台：打开、编辑、保存真实 office 文件（xlsx/docx/csv），AI 与用户共用同一编辑器协作。当前已接入 Excel（xlsx 与 csv 编辑）与 Word（docx 审阅/表格编辑/插图，红字修订），含统一首页（打开/新建 + 共享历史）
+keywords: [office, excel, xlsx, csv, word, docx, 表格, 文档, 电子表格, 编辑器, 工作簿, 审阅, 修订, 新建, 首页, 历史, 契约]
 icon: fa-solid fa-file-lines
 ---
 
@@ -14,17 +14,17 @@ Office 文件工作台：在平台窗口里打开真实 office 文件（**零复
 
 当前支持：
 
-- **统一首页**（`ui/index.html`）：打开 docx/xlsx 与「新建表格 / 新建文档」的统一入口；共享「最近打开」历史（任一编辑器打开的文件都进同一列表，可逐条移除 / 清空）
-- **Excel（.xlsx）**：`ui/excel.html` —— 完整编辑（Univer 引擎）
+- **统一首页**（`ui/index.html`）：打开 docx/xlsx/csv 与「新建表格 / 新建文档」的统一入口；共享「最近打开」历史（任一编辑器打开的文件都进同一列表，可逐条移除 / 清空）
+- **Excel（.xlsx / .csv）**：`ui/excel.html` —— 完整编辑（Univer 引擎）；csv 只存值，语义见「CSV（.csv）」
 - **Word（.docx）**：`ui/word.html` —— **审阅工作台**（docx-core 引擎：AI 产出红字修订，人类审阅/接受/拒绝）
 
 ## 页面与导航
 
 - 首页 → 点击文件（或新建）→ **同窗导航**进入对应编辑器（`excel?url=...` / `word?url=...`）；编辑器顶部「首页」按钮返回
-- 文件管理器双击 xlsx/docx → 根 manifest 的 `ui.openers` 直达对应编辑器（已有窗口则复用；打开统一经 `?url=< /fs 完整路径>` 传参）
+- 文件管理器双击 xlsx/csv/docx → 根 manifest 的 `ui.openers` 直达对应编辑器（已有窗口则复用；打开统一经 `?url=< /fs 完整路径>` 传参）
 - **窗口复用（AI 操作默认）**：打开文件前先 `await list()` 查已有 Office 窗口（title 含“Office Studio”或 url 含 `/excel`、`/word`）——已有对应编辑器 → **在该窗口内** `await win(id).open({url: '/fs/.../文件'})` 切换，不新开；没有 → 用 `await open({url: '/fs/.../文件'})` 新开**一个**并持续复用；除非用户明确要求（如并排对比），不为新文件新建窗口
 - 打开的文件 = 一个 `/fs/...` 路径（cloud / page / host 任意端，应用不区分），读写全走平台 `$fs`
-- 保存 = 把文档导出 docx/xlsx **写回打开时的路径**（覆盖原文件）
+- 保存 = 把文档导出 docx/xlsx/csv **写回打开时的路径**（覆盖原文件）
 
 ## 新建文件
 
@@ -38,20 +38,29 @@ Office 文件工作台：在平台窗口里打开真实 office 文件（**零复
 | --- | --- | --- |
 | `status` | 返回共享「最近打开」列表 `{ok, recent:[{path,name,kind}]}` | 无 |
 
-## Excel（.xlsx）指令表
+## Excel（.xlsx / .csv）指令表
 
 页面：`ui/excel.html`。打开方式：`await open({url: '/fs/.../xxx.xlsx'})`（**优先复用已有窗口**，见「页面与导航」；或首页点击 / 文件管理器双击）。
 
 | 指令 | 说明 | 参数 |
 | --- | --- | --- |
-| `open` | 打开 /fs 路径的 xlsx（OS opener 入口） | `{url, paths?}` |
-| `status` | 页面状态（未就绪也可调） | 无 |
+| `open` | 打开 /fs 路径的 xlsx 或 csv（OS opener 入口） | `{url, paths?}` |
+| `status` | 页面状态（未就绪也可调）；`kind` = `csv` / `xlsx` | 无 |
 | `diag` | 调试诊断 | 无 |
 | `read_range` | 读范围值与公式 | `{range: 'A1:D5'}` |
 | `cell_info` | 单格内部结构 | `{cell: 'D2'}` |
 | `set_range` | 写范围（二维数组） | `{range: 'A1:B2', values: [[1,2],[3,4]]}` |
 | `set_cell` | 写单格（值或公式） | `{cell: 'B2', value: 42}` / `{cell: 'D2', formula: '=B2*C2'}` |
-| `save` | 写回原文件 | `{path?}` 另存 |
+| `save` | 写回原文件；目标路径以 `.csv` 结尾时按 CSV 语义导出 | `{path?}` 另存 |
+
+### CSV（.csv）
+
+CSV 只承载**值**：没有公式、样式、工作表。Excel 工作台按下面的语义读写（实现 `ui/csv.js`，纯函数 + node 单测）：
+
+- **打开**：文本解码 UTF-8（非法则回退 GBK），按 RFC4180 解析（引号内逗号/换行、`""` 转义、CRLF/LF/CR、剥 BOM），灌进空白工作簿；纯数字写成数值，前导 0 的编号与超过 15 位的数字保持文本（不丢精度）；只认逗号分隔，不猜分隔符；末尾空行丢弃、中间空行保留；引号未闭合直接报错。
+- **保存**：目标路径以 `.csv` 结尾时，只导出**活动工作表数据区的计算值**（公式取结果；样式与其它工作表不保留）；字段含 `, " CR LF` 时加引号；行尾 CRLF；带 UTF-8 BOM（Windows Excel 双击打开中文不乱码）；空表写空文件。目标不是 `.csv` 时照旧导出 xlsx。
+- **新建**不支持 `.csv`（首页「新建表格」只出 `.xlsx`）；要 CSV 就打开已有文件后 `save({path: '/fs/.../x.csv'})` 另存。
+- 文件管理器双击 `.csv`、首页「打开」、AI `open({url})` 走同一条路径；`status` 返回 `kind`。
 
 ## Word（.docx）指令表
 
@@ -155,6 +164,7 @@ Office 文件工作台：在平台窗口里打开真实 office 文件（**零复
 - Phase 1.6.1（2026-09-13）：**样式经验文档化** —— 新增「样式与格式（批量编写/填充文档时必读）」节（两条格式继承规则 + 批量填充流程 + 易错现象速查表）——源于《软件质量安全检测子系统-概要设计说明书》批量填充样式事故的复盘
 - Phase 1.7（2026-09-13，部分）：**插入格式源可指定** —— `insert_paragraph` / `insert_image` 支持 `from` 字段（显式指定新段落格式源；引擎透传 docx-core `styleSourceId`；无效 id 报错；返回携带 `styleFrom`）
 - Phase 1.8（2026-09-13）：**工作台加固（审阅 bug 清单修复）** —— `delete_paragraph` / `move_paragraph`（修订式删/移，拒绝即恢复）；`read_text` 分页 / 空段 / 批量寻址；`style_report` 样式与标题编号自检；`insert_image` 图片段不再继承直接编号（防抢编号序列）；`insert_table` 返回表内首/末段与表后锚点；`data` 使用二维数组；插入文本自动清理 ASCII 首尾空白；save 外部修改冲突检测（`force:true` 覆盖）；同文件重复打开防重载 + 首页未保存二次确认；status 增加 dirty/loads/saves 诊断
+- Phase 1.9（2026-12-11）：**CSV 支持** —— Excel 工作台可打开 / 编辑 / 保存 `.csv`（新增 `ui/csv.js` + `ui/csv.test.js`；manifest opener、首页与选择器 accept、`kindOf`（fs_paths / recent）同步认 `.csv`）
 - 路线图与待办详见 **[docs/todo.md](docs/todo.md)**
 
 ## 资源分发

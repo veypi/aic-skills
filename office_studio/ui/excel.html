@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="description" content="Office Studio — 打开/编辑/保存 xlsx（Univer 引擎）；AI 与用户共用同一编辑器" />
+  <meta name="description" content="Office Studio — 打开/编辑/保存 xlsx 与 csv（Univer 引擎）；AI 与用户共用同一编辑器" />
   <title>Office Studio · Excel</title>
 </head>
 <style>
@@ -58,8 +58,9 @@
 
 <script setup>
   import { pushRecent } from './recent.js'
-  import { routeTask as parseRouteTask, routeKey as makeRouteKey } from './fs_paths.js'
+  import { routeTask as parseRouteTask, routeKey as makeRouteKey, extOf } from './fs_paths.js'
   import { saveDocument } from './save_tx.js'
+  import { parseCsv, inferCell, stringifyCsv } from './csv.js'
 
   // ===== 界面状态 =====
   ready = false
@@ -83,6 +84,43 @@
 
   const nameOf = (p) => String(p || '').split('/').filter(Boolean).pop() || 'workbook.xlsx'
   fileName = () => nameOf(file_path)
+
+  // ===== CSV：只承载值（无公式 / 样式 / 多表），解析与序列化在 csv.js =====
+  const decodeText = async (content) => {
+    if (typeof content === 'string') return content
+    const bytes = content instanceof Blob ? await content.arrayBuffer() : content
+    if (!(bytes instanceof ArrayBuffer) && !ArrayBuffer.isView(bytes)) throw new Error('CSV 读取失败：内容不是文本或字节')
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
+    catch (e) { return new TextDecoder('gbk').decode(bytes) } // 非 UTF-8（常见 GBK 导出）回退
+  }
+
+  // 文本 → 新空白工作簿（数值按 inferCell 推断，缺列补空）；返回数据行数
+  const loadCsv = async (content) => {
+    const rows = parseCsv(await decodeText(content))
+    modRef.createBlankWorkbook(univerRef)
+    if (!rows.length) return 0
+    const cols = rows.reduce((m, r) => Math.max(m, r.length), 0)
+    const values = rows.map((r) => {
+      const line = r.map(inferCell)
+      while (line.length < cols) line.push('')
+      return line
+    })
+    const sheet = getSheet()
+    // FRange 越界会直接抛错：先按需扩表（只扩不缩），再整块写入
+    if (sheet.getMaxRows() < values.length) sheet.setRowCount(values.length)
+    if (sheet.getMaxColumns() < cols) sheet.setColumnCount(cols)
+    await sheet.getRange(0, 0, values.length, cols).setValues(values)
+    return values.length
+  }
+
+  // 活动工作表数据区 → CSV 文本（公式取计算结果；空表 → 空串）
+  const csvText = () => {
+    const sheet = getSheet()
+    const lastRow = sheet.getLastRow()
+    const lastCol = sheet.getLastColumn()
+    if (lastRow < 0 || lastCol < 0) return ''
+    return stringifyCsv(sheet.getRange(0, 0, lastRow + 1, lastCol + 1).getValues())
+  }
 
   // ===== 引擎资源：统一走 jsDelivr 加速源（不引本地，平台只服务页面本体）=====
   // 大文件（univer 引擎）走独立资产分支 office_assets；css 等在 ui/vendor/ 随技能目录。
@@ -144,6 +182,7 @@
   const openPath = async (p, opts = {}) => {
     if (!p) throw new Error('需要文件路径')
     const asNew = !!(opts && opts.newFile)
+    if (asNew && extOf(p) === '.csv') throw new Error('新建仅支持 .xlsx（CSV 请打开已有文件后另存）')
     load_error = ''
     try {
       status_text = '加载中…'
@@ -171,6 +210,15 @@
       }
       const r = await $mod.$fs.readFile(p)
       if (r && r.ok === false) throw new Error(r.message || '读取失败')
+      if (extOf(p) === '.csv') {
+        const rows = await loadCsv(r && r.content)
+        file_path = p
+        is_new = false
+        pushRecent(r.path || p, nameOf(r.path || p))
+        last_diag = 'csv rows=' + rows
+        status_text = '已打开 ' + nameOf(p) + '（CSV，' + rows + ' 行）'
+        return { ok: true, path: p, kind: 'csv', rows }
+      }
       const content = r && r.content
       const isBlob = content instanceof Blob
       const blob = isBlob ? content : new Blob([content], { type: (r && r.mime) || 'application/octet-stream' })
@@ -206,12 +254,15 @@
     if (!file_path) throw new Error('未打开文件（可先 open <fs 路径>）')
     if (!apiRef) throw new Error('编辑器未就绪')
     const target = opts.path || file_path
-    const blob = await modRef.exportWorkbookToBlob(apiRef, nameOf(target))
+    const csv = extOf(target) === '.csv'
+    // 目标以 .csv 结尾 → 只导出活动工作表的计算值；否则导出 xlsx
+    const content = csv ? csvText() : await modRef.exportWorkbookToBlob(apiRef, nameOf(target))
+    const size = content instanceof Blob ? content.size : new Blob([content]).size
     const result = await saveDocument({
       fs: $mod.$fs,
       currentPath: file_path,
       targetPath: target,
-      content: blob,
+      content,
       force: opts.force === true,
       exists: async (path) => {
         try {
@@ -226,8 +277,8 @@
     file_path = result.path
     is_new = false
     pushRecent(file_path, nameOf(file_path))
-    status_text = '已保存 ' + nameOf(file_path) + '（' + blob.size + ' B）'
-    return { ok: true, path: file_path, size: blob.size, created }
+    status_text = '已保存 ' + nameOf(file_path) + '（' + size + ' B）'
+    return { ok: true, path: file_path, kind: csv ? 'csv' : 'xlsx', size, created }
   }
 
   const getSheet = () => {
@@ -241,7 +292,7 @@
 
   onOpen = async () => {
     try {
-      const f = await $mod.$fs.pickFiles({ accept: ['.xlsx'] })
+      const f = await $mod.$fs.pickFiles({ accept: ['.xlsx', '.csv'] })
       last_pick = f ? JSON.stringify({ path: f.path, name: f.name, size: f.size, mime: f.mime, kind: f.kind }) : '(取消)'
       if (!f) return
       await openPath(f.path)
@@ -254,9 +305,9 @@
 
   // ===== 平台操控面 =====
   pageDesc = {
-    desc: 'Office Studio Excel 工作台（xlsx）：打开、读写、保存工作簿；AI 与用户共用同一编辑器',
+    desc: 'Office Studio Excel 工作台（xlsx / csv）：打开、读写、保存工作簿；AI 与用户共用同一编辑器',
     commands: [
-      { name: 'open', desc: '打开一个 /fs 路径的 xlsx 文件（平台 opener 使用）',
+      { name: 'open', desc: '打开一个 /fs 路径的 xlsx 或 csv 文件（平台 opener 使用）',
         help: 'win(id).open({url, paths?})',
         handler: async (data) => {
           const path = data?.paths?.[0] || data?.url
@@ -264,7 +315,7 @@
           return await openPath(path)
         } },
       { name: 'status', desc: '页面与文档状态（未就绪时也可调用）',
-        handler: async () => ({ ok: true, ready, boot_err, path: file_path, is_new, status: status_text }) },
+        handler: async () => ({ ok: true, ready, boot_err, path: file_path, is_new, kind: file_path ? (extOf(file_path) === '.csv' ? 'csv' : 'xlsx') : '', status: status_text }) },
       { name: 'diag', desc: '调试：页面关键诊断信息（上次选择器返回/上次读取形态）',
         handler: async () => ({ ok: true, ready, boot_err, path: file_path, is_new, status: status_text, last_pick, last_diag }) },
       { name: 'read_range', desc: '读取活动工作表范围的值与公式',
@@ -309,7 +360,7 @@
           else throw new Error('set_cell: value or formula required')
           return { ok: true, cell }
         } },
-      { name: 'save', desc: '保存当前工作簿；不传 path 写回原路径，传 path 为另存（失败保留原路径）',
+      { name: 'save', desc: '保存当前工作簿；不传 path 写回原路径，传 path 为另存（失败保留原路径）。目标为 .csv 时只导出活动工作表的计算值（公式/样式/其它表不保留）',
         help: 'win(id).save({path?, force?})；path 可选，用于另存',
         handler: async (data) => await saveNow({ path: data?.path, force: data?.force === true }) },
     ],

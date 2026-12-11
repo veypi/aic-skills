@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {isFsTargetPath, routeTask, routeKey, kindOf, toRef} from './fs_paths.js'
+import {kindOf as recentKindOf} from './recent.js'
 import {planSave, saveDocument} from './save_tx.js'
 
 const dir = dirname(fileURLToPath(import.meta.url))
@@ -40,12 +41,21 @@ test('对外引用逐段编码一次（与 3d_maker / drawio 同源）', () => {
   assert.equal(toRef('/2e0720b76a9d2696577e5f55d74ae2f40001/C:/Users/veypi/a.xlsx'), '/fs/2e0720b76a9d2696577e5f55d74ae2f40001/C:/Users/veypi/a.xlsx')
 })
 
-test('只认本包真正支持的两种格式', () => {
+test('类型判定：xlsx / csv → excel，docx → word，其余不认', () => {
   assert.equal(kindOf('/cloud/u/admin/a.xlsx'), 'excel')
+  assert.equal(kindOf('/cloud/u/admin/a.csv'), 'excel')
+  assert.equal(kindOf('/cloud/u/admin/a.CSV'), 'excel')
   assert.equal(kindOf('/cloud/u/admin/a.docx'), 'word')
   assert.equal(kindOf('/cloud/u/admin/a.xls'), '')
   assert.equal(kindOf('/cloud/u/admin/a.doc'), '')
   assert.equal(kindOf('/cloud/u/admin/a.pptx'), '')
+})
+
+test('最近历史与路径判定同源：csv 记为 excel', () => {
+  assert.equal(recentKindOf('/cloud/u/admin/a.csv'), 'excel')
+  assert.equal(recentKindOf('/cloud/u/admin/a.xlsx'), 'excel')
+  assert.equal(recentKindOf('/cloud/u/admin/a.docx'), 'word')
+  assert.equal(recentKindOf('/cloud/u/admin/a.tsv'), '')
 })
 
 test('保存决策：原地写、冲突拒绝、目标存在需确认', () => {

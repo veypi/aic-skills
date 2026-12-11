@@ -68,10 +68,10 @@ export function extOf(p) {
   return i > 0 ? name.slice(i).toLowerCase() : ''
 }
 
-/** 文档类型：只认本包真正支持的两种格式（xlsx / docx） */
+/** 文档类型：只认本包真正支持的格式（xlsx / csv → excel，docx → word） */
 export function kindOf(p) {
   const ext = extOf(p)
-  if (ext === '.xlsx') return 'excel'
+  if (ext === '.xlsx' || ext === '.csv') return 'excel'
   if (ext === '.docx') return 'word'
   return ''
 }
