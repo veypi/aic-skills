@@ -22,7 +22,7 @@
 return await profile({action: 'apply', name: 'demo'})
 ```
 
-4. 想固化当前桌面：`profile({action: 'save', name})`（会剥掉 `session_id` 等易失键，并留 `.bak` 备份）。
+4. 想固化当前桌面：`profile({action: 'save', name})`（只固化当前布局，不改 registry 规则；会剥掉 `session_id` 等易失键，并留 `.bak` 备份）。
 
 ## 会踩的坑
 

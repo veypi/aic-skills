@@ -1,6 +1,5 @@
 {
   "v": 1,
-  "base": "",
   "registry": {
     "slots": [
       { "component": "/ai/msg/tools/exec.html", "slot": "actions", "url": "/fs/cloud/u/{uid}/slot.html", "mode": "override" }

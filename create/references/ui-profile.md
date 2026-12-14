@@ -15,10 +15,10 @@ Profile 分为：
 | 类型 | 位置 | 生命周期 |
 | --- | --- | --- |
 | 正式档 | `/u/{uid}/.profile/<name>.json` | 长期保存；同名覆盖前由服务写 `.bak` |
-| 会话（来源选择 / safe / 未保存的布局工作副本） | sessionStorage `aic.profile.session` | 本标签页：刷新保留、关闭即弃；不写正式档、不进 URL |
+| 会话（档名选择 / 未保存的布局工作副本 `{base, layout}`） | sessionStorage `aic.profile.session` | 本标签页：刷新保留、关闭即弃；不写正式档、不进 URL |
 | 平台默认档 | `ui/default.json` | 用户 `default.json` 存在时整档替换，不做字段合并 |
 
-来源选择：`?profile=<name>` 具名档、`?profile=none` 只读平台默认（禁止持久化）、`?safe=1` 忽略全部个人定制（逃生门）——三者都是**一次性入口**，root env 读完即记住到 sessionStorage 并从地址栏摘掉，之后窗口 URL 与路由不再携带 profile 参数。地址栏没有参数时用本标签页记住的选择，缺省读用户 `default`（缺失回平台默认）。档名只允许字母数字 `_` `-`（≤64），`tmp_` 前缀保留为非法档名。具名档文件不存在或读不出时回落默认档（`profile inspect` 的 `fallback=true`），任何来源都不会交出空档。
+选择值是档名字符串：`default`（缺省；读用户 `default.json`，没有则平台默认）、`none`（只读平台默认，禁止持久化）、其余具名档。URL 入口 `?profile=<name>` / `?profile=none` 是**一次性入口**，root env 读完即记住到 sessionStorage 并从地址栏摘掉，之后窗口 URL 与路由不再携带 profile 参数；地址栏没有参数时用本标签页记住的选择，缺省 `default`。档名只允许字母数字 `_` `-`（≤64），`tmp_` 前缀与 `none` 保留为非法档名（`none` 是只读入口保留名）。具名档文件不存在或读不出时回落默认档（`profile inspect` 的 `fallback=true`），任何来源都不会交出空档。
 
 ## 2. 文档结构
 
@@ -79,7 +79,7 @@ Profile 分为：
 | `url` | 本人空间的片段 URL |
 | `mode` | `override`（默认）或 `soft` |
 
-现有装载约束继续有效：alias 目标是平台组件，slot 片段位于本人空间；禁止 `..` 穿越；平台保留组件不可被 alias 替换；真正改指向的 alias 与同一组件的 slot 互斥。无效项进入 `rejected`，不会伪装成已生效。
+现有装载约束继续有效：alias 目标是平台组件，slot 片段位于本人空间；禁止 `..` 穿越；平台保留组件不可被 alias 替换；真正改指向的 alias 与同一组件的 slot 互斥。无效项进入 `rejected`，不会伪装成已生效。写盘（保存布局 / 写规则）不做语义过滤，校验只在装载期。
 
 ## 4. AI 编辑并生效
 
@@ -95,10 +95,10 @@ Profile 分为：
 | 命令 | 作用 |
 | --- | --- |
 | `profile({action: 'list'})` | 列出正式档 |
-| `profile({action: 'save', name})` | 固化当前 saved registry + 布局快照为正式档（剥易失键、剔除无效规则并返回 dropped、写 `.bak`、清工作副本并切到该档） |
-| `profile({action: 'apply', name})` | 切换到具名档（弃工作副本）并 reload |
+| `profile({action: 'save', name})` | 固化当前布局为正式档（目标不存在时复制当前 registry，已存在时保留其 registry；剥易失键、写 `.bak`、清工作副本并切到该档，保存到别的档名会 reload 切档；`none` 下拒绝） |
+| `profile({action: 'apply', name})` | 切换到具名档（弃工作副本）并 reload；`none` 不是合法档名 |
 | `profile({action: 'revert'})` | 弃工作副本回底档（`default` 或当前具名档）并 reload |
-| `profile({action: 'inspect'})` | 输出来源、working、fallback、saved registry、effectiveRegistry、generation、rejected、alias 目标存在性与 slot 命中 |
+| `profile({action: 'inspect'})` | 输出来源、working、fallback、saved registry、effectiveRegistry、generation、rejected 与 slot 命中 |
 
 ## 6. 验收
 

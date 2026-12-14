@@ -85,6 +85,7 @@ func TestParseRejectsInvalidDeclarations(t *testing.T) {
 		"wild match":         `{"schema":1,"ui":{"pages":{"index":{}},"openers":{"web":{"page":"index","match":{"schemes":["*"]}}}}}`,
 		"bad scheme":         `{"schema":1,"ui":{"pages":{"index":{}},"openers":{"web":{"page":"index","match":{"schemes":["1http"]}}}}}`,
 		"bad prefix":         `{"schema":1,"ui":{"pages":{"index":{}},"openers":{"web":{"page":"index","match":{"prefixes":["fs/"]}}}}}`,
+		"dot extension":      `{"schema":1,"ui":{"pages":{"index":{}},"openers":{"web":{"page":"index","match":{"extensions":["."]}}}}}`,
 		"bad host alias":     `{"schema":1,"host":{"1x":{"run":["x"]}}}`,
 		"zero idle":          `{"schema":1,"host":{"x":{"run":["x"],"protocol":"mcp","idle_timeout":"0s"}}}`,
 		"negative idle":      `{"schema":1,"host":{"x":{"run":["x"],"protocol":"mcp","idle_timeout":"-1s"}}}`,
