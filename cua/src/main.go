@@ -4,8 +4,8 @@
 // pod 不需要知道 cua 是什么（统一 commands 机制按 manifest 拉起本程序）。
 //
 // 解析顺序：AIC_CUA_DRIVER_PATH → 发行物 bundle（AIC_CUA_BUNDLE_DIR 或包根的
-// cua/ 目录，可执行文件在 bin/ 下）→ PATH → macOS 的 /Applications/CuaDriver.app。
-// 进程模型：stdio 原样直通，退出码透传；pod 按进程组回收时启动器与驱动同组。
+// aic_cua/ 目录）→ PATH → macOS 的 /Applications/CuaDriver.app（退路）。
+// 包内纯二进制使用 embedded 模式；显式路径、PATH 与系统 app 使用 standalone 模式。
 package main
 
 import (
@@ -14,22 +14,22 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"time"
 )
 
-// driverBinary 是发行物内 cua-driver 的相对路径（按平台）。
+// hostBundleID 是宿主桌面版的 bundle id：embedded 模式的 macOS TCC 授权归它。
+const hostBundleID = "com.ivec.ai"
+
+// driverBinary 是发行物内 cua-driver 的相对路径（按平台，纯二进制）。
 func driverBinary() string {
-	switch runtime.GOOS {
-	case "darwin":
-		return "CuaDriver.app/Contents/MacOS/cua-driver"
-	case "windows":
+	if runtime.GOOS == "windows" {
 		return "cua-driver.exe"
-	default:
-		return "cua-driver"
 	}
+	return "cua-driver"
 }
 
-// bundleRoot 找发行物目录：env 优先，否则看包根有没有 cua/ 目录
-// （本程序是 <pkg>/bin/cua，发行物在 <pkg>/cua/）。
+// bundleRoot 找发行物目录：env 优先，否则看包根有没有 aic_cua/ 目录
+// （本程序是 <pkg>/bin/cua，发行物在 <pkg>/aic_cua/）。
 func bundleRoot() string {
 	if v := os.Getenv("AIC_CUA_BUNDLE_DIR"); v != "" {
 		return v
@@ -38,7 +38,7 @@ func bundleRoot() string {
 	if err != nil {
 		return ""
 	}
-	root := filepath.Clean(filepath.Join(filepath.Dir(exe), "..", "cua"))
+	root := filepath.Clean(filepath.Join(filepath.Dir(exe), "..", "aic_cua"))
 	if st, err := os.Stat(root); err == nil && st.IsDir() {
 		return root
 	}
@@ -51,7 +51,7 @@ func resolveDriver() string {
 		return v
 	}
 	if root := bundleRoot(); root != "" {
-		return filepath.Join(root, filepath.FromSlash(driverBinary()))
+		return filepath.Join(root, driverBinary())
 	}
 	if _, err := exec.LookPath("cua-driver"); err == nil {
 		return "cua-driver"
@@ -62,30 +62,121 @@ func resolveDriver() string {
 	return ""
 }
 
-func main() {
-	driver := resolveDriver()
-	if driver == "" {
-		fmt.Fprintln(os.Stderr, "cua-driver not found: install the official CuaDriver, or set AIC_CUA_DRIVER_PATH")
-		os.Exit(1)
+// embeddedMode 只有随 MyGo 包释放的纯二进制使用 embedded；CLI 的显式路径、PATH
+// 与系统 CuaDriver.app 保持 standalone，不把桌面宿主身份错套到终端进程。
+func embeddedMode() bool {
+	return os.Getenv("AIC_CUA_DRIVER_PATH") == "" && bundleRoot() != ""
+}
+
+// socketPath 返回本启动器实例的私有 daemon socket（带 pid，多实例不冲突）：
+// unix 为 socket 文件，Windows 为 named pipe。
+func socketPath() string {
+	if runtime.GOOS == "windows" {
+		return fmt.Sprintf(`\\.\pipe\aic_cua-%d`, os.Getpid())
 	}
-	cmd := exec.Command(driver, "mcp")
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	// 上游的更新检查与遥测默认关掉：这是自动化通道，不是交互安装。
-	cmd.Env = append(os.Environ(),
+	return filepath.Join(os.TempDir(), fmt.Sprintf("aic_cua-%d.sock", os.Getpid()))
+}
+
+// socketReady 报告 daemon socket 是否就绪：unix 看 socket 文件是否存在，
+// Windows 试开 named pipe（有 listening instance 即就绪）。
+func socketReady(path string) bool {
+	if runtime.GOOS == "windows" {
+		f, err := os.Open(path)
+		if err != nil {
+			return false
+		}
+		_ = f.Close()
+		return true
+	}
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// waitSocket 等 daemon socket 就绪（带超时）。
+func waitSocket(path string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if socketReady(path) {
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return fmt.Errorf("daemon socket %s not ready within %s", path, timeout)
+}
+
+func driverEnv(embedded bool) []string {
+	env := append(os.Environ(),
 		"CUA_DRIVER_RS_UPDATE_CHECK=false",
 		"CUA_DRIVER_RS_TELEMETRY_ENABLED=false",
 	)
-	if err := cmd.Run(); err != nil {
-		if exit, ok := err.(*exec.ExitError); ok {
-			code := exit.ExitCode()
-			if code < 0 {
-				// 被信号杀死时 ExitCode 返回 -1，os.Exit(-1) 实际退出码是
-				// 255；跨平台拿不到信号号，归一为 1 而不是误导性的 255。
-				code = 1
-			}
-			os.Exit(code)
-		}
-		fmt.Fprintf(os.Stderr, "cua-driver: %v\n", err)
-		os.Exit(1)
+	if embedded {
+		env = append(env,
+			"CUA_DRIVER_EMBEDDED=1",
+			"CUA_DRIVER_HOST_BUNDLE_ID="+hostBundleID,
+		)
 	}
+	return env
+}
+
+// commandResult 透传子进程退出码；启动/退出本身失败时归一为 1。
+func commandResult(label string, err error) int {
+	if err == nil {
+		return 0
+	}
+	if exit, ok := err.(*exec.ExitError); ok {
+		code := exit.ExitCode()
+		if code < 0 {
+			return 1
+		}
+		return code
+	}
+	fmt.Fprintf(os.Stderr, "%s: %v\n", label, err)
+	return 1
+}
+
+func run() int {
+	driver := resolveDriver()
+	if driver == "" {
+		fmt.Fprintln(os.Stderr, "cua-driver not found: install the official CuaDriver, or set AIC_CUA_DRIVER_PATH")
+		return 1
+	}
+	embedded := embeddedMode()
+	if !embedded {
+		cmd := exec.Command(driver, "mcp")
+		cmd.Env = driverEnv(false)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		return commandResult("cua-driver", cmd.Run())
+	}
+
+	socket := socketPath()
+	_ = os.Remove(socket) // 清掉上次异常残留的 socket
+	defer os.Remove(socket)
+
+	// 1. embedded daemon：随启动器存活；所有输出走 stderr，绝不占 MCP stdout。
+	daemon := exec.Command(driver, "serve", "--embedded", "--socket", socket)
+	daemon.Env = driverEnv(true)
+	daemon.Stdout = os.Stderr
+	daemon.Stderr = os.Stderr
+	if err := daemon.Start(); err != nil {
+		fmt.Fprintf(os.Stderr, "cua-driver serve: %v\n", err)
+		return 1
+	}
+	defer func() {
+		_ = daemon.Process.Kill()
+		_ = daemon.Wait()
+	}()
+	if err := waitSocket(socket, 20*time.Second); err != nil {
+		fmt.Fprintf(os.Stderr, "cua-driver daemon: %v\n", err)
+		return 1
+	}
+
+	// 2. mcp 代理：stdio 原样直通；返回前由 defer 回收 daemon 与 socket。
+	proxy := exec.Command(driver, "mcp", "--embedded", "--socket", socket)
+	proxy.Env = driverEnv(true)
+	proxy.Stdin, proxy.Stdout, proxy.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return commandResult("cua-driver mcp", proxy.Run())
+}
+
+func main() {
+	os.Exit(run())
 }

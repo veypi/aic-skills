@@ -24,6 +24,19 @@ func TestResolveDriverFromBundle(t *testing.T) {
 	}
 }
 
+func TestEmbeddedModeOnlyForBundle(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("AIC_CUA_BUNDLE_DIR", root)
+	t.Setenv("AIC_CUA_DRIVER_PATH", "/opt/cua/cua-driver")
+	if embeddedMode() {
+		t.Fatal("an explicit CLI driver path must stay standalone")
+	}
+	t.Setenv("AIC_CUA_DRIVER_PATH", "")
+	if !embeddedMode() {
+		t.Fatal("the packaged binary must use embedded mode")
+	}
+}
+
 func TestDriverBinaryIsNotEmpty(t *testing.T) {
 	if driverBinary() == "" {
 		t.Fatal("driver binary must be defined for this platform")

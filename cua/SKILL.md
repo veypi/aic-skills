@@ -1,15 +1,17 @@
 ---
 name: cua
-version: 1.3.6
+version: 1.4.0
 description: 通过设备上的官方 CuaDriver MCP 操作应用、原生窗口和浏览器。
 ---
 
 # CUA
 
 Pod 经统一 commands 机制拉起本包自带启动器（`src/`，Go）：`cua` 负责定位官方
-`cua-driver` 并以 `mcp` 运行（stdio 直通），独立的 `cua_cast` 负责主桌面 H.264 画面流。
-工具名、描述、参数、结果全部来自上游；pod 对 cua 没有任何专属代码与配置——本包与
-普通第三方包同一 manifest 契约，只是作为官方包随发行预装。
+`cua-driver` 并以 **embedded 模式**运行——先起 `serve --embedded` daemon，再用
+`mcp --embedded` 代理把 pod 的 stdio MCP 通道接到 daemon 的私有 socket；独立的
+`cua_cast` 负责主桌面 H.264 画面流。工具名、描述、参数、结果全部来自上游；pod 对
+cua 没有任何专属代码与配置——本包与普通第三方包同一 manifest 契约，只是作为官方包
+随发行预装。
 
 ## 安装与构建
 
@@ -42,7 +44,7 @@ commands config cua --no-sandbox
 commands config cua_cast --no-sandbox
 ```
 
-Desktop 随包提供 CuaDriver 0.47.19 运行资源；预装定版后即注册 `cua`，第一次调用时启动。CLI 可安装官方 CuaDriver，或通过 `AIC_CUA_DRIVER_PATH` 指定可执行文件。macOS 按上游安装布局把官方 CuaDriver.app 安装到 `/Applications/CuaDriver.app`（可复制 Desktop 的 resources/cua/darwin/CuaDriver.app）；仅把 app 放在资源目录不会完成系统安装。官方 MCP 会按应用名启动 daemon，客户端与安装的驱动版本应一致。升级后先用 `cua-driver stop` 停止旧 daemon。macOS 上 CuaDriver 的辅助功能授权由 CuaDriver.app 承担；使用 `cua-driver permissions grant` 引导授权，`cua-driver doctor` 诊断。屏幕录制权限归真正采集画面的进程（见下文 `cua_cast` 段），不是 CuaDriver.app 的独立条目。
+Desktop 随包内嵌 **cua-driver 0.76.3 纯二进制**（资源目录 `aic_cua/`，不是独立 app）；预装定版后即注册 `cua`，第一次调用时启动。MyGo 桌面版以 **embedded 模式**运行驱动：`CUA_DRIVER_EMBEDDED=1` + `CUA_DRIVER_HOST_BUNDLE_ID=com.ivec.ai`，**macOS 的辅助功能与屏幕录制授权归 AIC 桌面版（com.ivec.ai）**——用户只授权 AIC 桌面版一次，**没有第二个权限弹窗、没有第二个 CuaDriver 设置项**，与系统已装的 CuaDriver（com.trycua.driver）完全隔离。缺授权时由 AIC 桌面版发起请求，`cua-driver doctor` 诊断。CLI 可安装官方 CuaDriver，或通过 `AIC_CUA_DRIVER_PATH` 指定可执行文件（此时为 standalone 模式，授权归 com.trycua.driver）。屏幕录制权限归真正采集画面的进程（见下文 `cua_cast` 段）。
 
 调用设备在 exec 外层通过 `_host` 选择。默认 `exec_policy:"open"` 下 `cua` 与 `cua_cast`
 可直接使用，无需手动 grant；仅设备改为 `exec_policy:"deny"` 或存在对应 deny 规则时，
@@ -63,6 +65,20 @@ cua get_window_state --help      # 按 inputSchema 渲染参数表
 `pid`、`window_id` 使用上游枚举结果。动作使用最新观察返回的 `element_token`；同一工作过程沿用同一 `session`。引用失效后重新观察，不能重放可能已执行的动作。参数以当前 `cua <tool> --help` 渲染的官方 schema 为准，不传入自定义 `locator`、`ref` 或 `view_id`。
 
 `--input -` 从 stdin 读取 JSON。命令输出标准 MCP 结果，包含上游 `content`、可选 `structuredContent` 和 `isError`。图片保留为 MCP image 内容，不转换为自定义观察对象。
+
+## 0.76.3 工具与高效用法
+
+驱动 0.76.3 提供 60+ 工具，除基础的 `get_window_state` / `click` / `type_text` 外，推荐：
+
+- **`run_steps`**：多个已知动作一次调用发完并自动带回观察（填多字段+点击+看结果 = 1 次调用），失败即停；是默认的批量动作方式。
+- **`run_script`**：循环/分支/重试用一段 JS 一次跑完（QuickJS 沙箱，有超时与调用上限）。
+- **`verify_state`**：声明式谓词验证结果（satisfied/unsatisfied/unknown）。
+- **观察优化**：`get_window_state` 用 `query` 投影（目标读约 2K 字符 vs 全量 42K）、`since:"latest"` 差分读、紧凑 markdown 树；动作返回的 `element_token` 形如 `<snapshot_id>:N`。
+- **`agent_display`**：虚拟显示器，把 app 窗口移到离屏工作。
+- **browser 工具**：`get_browser_state` 绑定窗口后 `browser_click/type/navigate`（页面 refs）。
+- **其余**：`start_recording`/`stop_recording` 录屏、`get_guide` 按需取指南、`clipboard_read/write`、动作返回的 `hint`+`next_call` 智能纠错。
+
+多步工作沿用同一 `session`；动作用最新观察的 `element_token`，失效后重新观察，不重放可能已执行的动作。完整工具 schema 以 `cua <tool> --help` 与 `commands info cua --schema` 为准。
 
 ## 主桌面 H.264 UI
 
