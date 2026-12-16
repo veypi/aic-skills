@@ -4,6 +4,10 @@
 
 两个版本面：**模块版本**（本文件 / tag `vX.Y.Z`，Go 依赖面）与**技能版本**（各 `SKILL.md` frontmatter 的 `version:`，进入 `skills.builtin` 指纹）。内容更新 bump 技能版本以触发自动定版；事件执行时无条件整包覆盖，不做版本大小比较。契约或结构变化 bump 模块版本。
 
+## 0.4.13 — 2026-12-16
+
+- **`cua` 接入 cua-driver 0.76.3 embedded 模式**：MyGo 桌面版从包内 `aic_cua/` 启动纯二进制，先起 `serve --embedded` daemon，再以 `mcp --embedded` 代理 stdio；macOS TCC 授权归 `com.ivec.ai`，与系统 CuaDriver 隔离。显式 CLI 路径、PATH 与系统 app 保持 standalone；代理退出后回收 daemon 与私有 socket。技能版本 `cua` 1.3.6 → 1.4.0，手册补 0.76.3 的批量动作、脚本、状态验证与观察能力。回归：`go test ./cua/src/...`，Windows/Linux 交叉编译。
+
 ## 0.4.12 — 2026-12-12
 
 - **`office_studio` 接入 CSV**：Excel 工作台支持打开 / 编辑 / 保存 `.csv`（新增 `ui/csv.js`，
