@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "ui": {
+    "pages": {
+      "index": {
+        "desc": "首页：打开 / 新建 .ai.json，最近记录与内置示例"
+      },
+      "stage": {
+        "desc": "形象展示台：类别 × 状态 × 情绪状态机播放、资源清单与协议校验"
+      }
+    },
+    "openers": {
+      "ai": {
+        "page": "stage",
+        "name": "Design AI 形象台",
+        "match": {
+          "extensions": ["ai.json"]
+        }
+      }
+    }
+  }
+}

@@ -26,6 +26,7 @@ icon: fa-solid fa-chess
 2. **选游戏**：`await win(opened.win_id).games()` 看有哪些游戏；用 `start({game})` 指定。
 3. **绑定席位**：`await win(opened.win_id).start({game: 'gomoku', seat: 'black'})`（seat 缺省时取第一个空缺席位）。
    **绑定后你的会话独占该席位的行动权**；该席位被别的会话占用会报错。
+   身份（`ctx.sessionId` / `ctx.agentId`）由平台注入，**不要自己传 `sessionId` / `agentId` 参数**。
 4. **轮到你时你会收到推送**：消息正文是简短通知（「轮到你了（黑方）——请行动。」），
    **完整局面在随消息的 system_reminder 里**；用 `await win(opened.win_id).play({text: 'H8'})` 走棋。投递失败不会改发到一个新会话，页面会记录警告；没有收到通知时可用 `status()` 主动查看当前局面。
 5. 走完后对手（若是 AI）会收到同样的推送，对局继续。
@@ -91,6 +92,8 @@ icon: fa-solid fa-chess
 
 | 报错 | 含义 |
 | --- | --- |
+| `start: 缺少调用方会话身份（ctx.sessionId…）` | 平台没注入身份（不该发生）；不要自己传 `sessionId` 参数 |
+| `start: 缺少 agent 身份（ctx.agentId）` | 该会话没有 agent 身份，绑定后收不到回合通知，不能开局 |
 | `会话未绑定席位（先调用 win(id).start({seat})）` | 还没绑定，先 `start({seat})` |
 | `席位「黑方」已被其他会话占用` | 换席位，或让对方先绑 |
 | `未轮到你（当前待行动：白方）` | 等对方落子（你会收到推送） |

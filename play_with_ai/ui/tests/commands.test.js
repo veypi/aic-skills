@@ -40,6 +40,16 @@ function setup() {
 
 const ctx = (sessionId, agentId) => ({ sessionId, agentId })
 
+test('平台 ctx 形状（sessionId/agentId）可直接开局；缺身份时给出可读报错', async () => {
+  const { manager, cmd } = setup()
+  await manager.current().ready
+  // 平台真实 ctx 只有 {msgId, sessionId, agentId, signal, timeout, winId, command}
+  const start = await cmd('start')({ game: 'gomoku', seat: 'black' }, { msgId: 'm1', sessionId: 's1', agentId: 'a1', winId: 'w1', command: 'start' })
+  assert.match(start, /你已绑定「黑方」/)
+  await assert.rejects(() => cmd('start')({ game: 'gomoku' }, { agentId: 'a1' }), /缺少调用方会话身份/)
+  await assert.rejects(() => cmd('start')({ game: 'gomoku' }, { sessionId: 's2' }), /缺少 agent 身份/)
+})
+
 test('两个 AI 会话各绑一方，走完一轮并互推通知', async () => {
   const { manager, ai, cmd } = setup()
   await manager.current().ready

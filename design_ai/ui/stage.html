@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta name="description" content="Design AI 形象台：按「场景 × 状态 × 情绪」播放 .ai.json 描述的形象资源"
+    details="base 是基础人物三视图（生成参考）；avatar / half / full 等场景各有一台状态机，核心状态 idle，点其它状态播一次，非循环视频播完回 idle。协议错误与缺失资源逐条列出。">
+  <title>{{$t('dai.stage.title')}}</title>
+  <style>
+    body {
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-md);
+      height: 100%;
+      margin: 0;
+      padding: var(--spacing-md);
+      container-type: inline-size;
+      overflow: auto;
+    }
+
+    .bar {
+      display: flex;
+      align-items: baseline;
+      gap: var(--spacing-sm);
+      flex-wrap: wrap;
+    }
+
+    .who {
+      display: flex;
+      align-items: baseline;
+      gap: var(--spacing-sm);
+      flex-wrap: wrap;
+    }
+
+    .name {
+      margin: 0;
+      font-size: var(--font-size-lg);
+    }
+
+    .file {
+      color: var(--text-color-tertiary);
+      font-size: var(--font-size-xs);
+    }
+
+    .desc {
+      margin: 0;
+      flex: 1;
+      min-width: 12rem;
+      color: var(--text-color-secondary);
+      font-size: var(--font-size-sm);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 12rem minmax(0, 1fr) 20rem;
+      gap: var(--spacing-md);
+      align-items: start;
+      min-height: 0;
+    }
+
+    .rail,
+    .inspector {
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-md);
+      min-width: 0;
+    }
+
+    .block {
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-xs);
+      min-width: 0;
+    }
+
+    .block-title {
+      margin: 0;
+      font-size: var(--font-size-xs);
+      color: var(--text-color-tertiary);
+      font-weight: 600;
+    }
+
+    .seg,
+    .chips,
+    .states {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--spacing-xs);
+    }
+
+    .states {
+      flex-direction: column;
+    }
+
+    .item {
+      border: 1px solid var(--border-color);
+      background: var(--bg-color);
+      color: var(--text-color);
+      border-radius: var(--radius-lg);
+      padding: 2px var(--spacing-sm);
+      font-size: var(--font-size-sm);
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .item.on {
+      border-color: var(--color-primary);
+      color: var(--color-primary);
+    }
+
+    .state-item {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-xs);
+      justify-content: space-between;
+    }
+
+    .mark {
+      font-size: var(--font-size-xs);
+      color: var(--text-color-tertiary);
+    }
+
+    .stage {
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-sm);
+      min-width: 0;
+    }
+
+    .frame-wrap {
+      position: relative;
+    }
+
+    .frame {
+      border: 1px solid var(--border-color);
+      background: var(--bg-color-secondary);
+      border-radius: var(--radius-lg);
+      /* 比例跟随当前资源（整身竖图不再被 4:3 压成一条）；太高时封顶，媒体仍 contain */
+      aspect-ratio: var(--frame-ratio, 4 / 3);
+      max-height: 70vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .missing {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--color-danger);
+      font-size: var(--font-size-sm);
+      padding: var(--spacing-md);
+      text-align: center;
+    }
+
+    .media-error {
+      margin: 0;
+      border-left: 2px solid var(--color-danger);
+      padding-left: var(--spacing-xs);
+      color: var(--color-danger);
+      font-size: var(--font-size-xs);
+      word-break: break-all;
+    }
+
+    .coords {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-sm);
+      flex-wrap: wrap;
+      font-size: var(--font-size-sm);
+    }
+
+    .coord {
+      font-weight: 600;
+    }
+
+    .badge {
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 0 var(--spacing-xs);
+      font-size: var(--font-size-xs);
+      color: var(--text-color-secondary);
+    }
+
+    .badge.warn {
+      border-color: var(--color-danger);
+      color: var(--color-danger);
+    }
+
+    .faces {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--spacing-xs);
+    }
+
+    /* 参考三视图的 figure/img 是脚本里创建的节点：作用域样式不覆盖运行时元素，
+       所以选择器一律加 body 前缀穿透。 */
+    body .face {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    body .face-img {
+      width: 100%;
+      aspect-ratio: 1;
+      object-fit: contain;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      background: var(--bg-color-secondary);
+    }
+
+    body .face figcaption {
+      font-size: var(--font-size-xs);
+      color: var(--text-color-tertiary);
+      text-align: center;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    body .face.broken figcaption {
+      color: var(--color-danger);
+      white-space: normal;
+      word-break: break-all;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+    }
+
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      font-size: var(--font-size-xs);
+    }
+
+    th,
+    td {
+      text-align: left;
+      padding: var(--spacing-xs) var(--spacing-sm);
+      border-bottom: 1px solid var(--border-color);
+      white-space: nowrap;
+    }
+
+    th {
+      color: var(--text-color-tertiary);
+      font-weight: 600;
+    }
+
+    tr:last-child td {
+      border-bottom: 0;
+    }
+
+    td.src {
+      max-width: 12rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .errors {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-xs);
+      font-size: var(--font-size-xs);
+    }
+
+    .errors li {
+      border-left: 2px solid var(--color-danger);
+      padding-left: var(--spacing-xs);
+      color: var(--text-color-secondary);
+    }
+
+    .errors code {
+      color: var(--color-danger);
+      font-size: var(--font-size-xs);
+    }
+
+    .empty {
+      margin: 0;
+      color: var(--text-color-tertiary);
+      font-size: var(--font-size-xs);
+    }
+
+    @container (max-width: 60rem) {
+      .grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .rail {
+        flex-direction: row;
+        flex-wrap: wrap;
+      }
+
+      .rail .block {
+        flex: 1;
+        min-width: 10rem;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="bar">
+    <div class="who">
+      <h1 class="name">{{ model.name || $t('dai.stage.untitled') }}</h1>
+      <span class="file">{{ fileName }}</span>
+      <span class="badge" v-if="source === 'sample'">{{$t('dai.stage.sampleTag')}}</span>
+    </div>
+    <p class="desc">{{ model.desc }}</p>
+  </header>
+
+  <main class="grid">
+    <aside class="rail">
+      <section class="block">
+        <h2 class="block-title">{{$t('dai.stage.scenes')}}</h2>
+        <div class="seg">
+          <button class="item" v-for="s in model.scenes" :class="{on: s.id === scene}"
+            @click="chooseScene(s.id)">{{ s.id }}</button>
+        </div>
+      </section>
+
+      <section class="block">
+        <h2 class="block-title">{{$t('dai.stage.emotions')}}</h2>
+        <div class="chips">
+          <button class="item" v-for="e in sceneEmotions()" :class="{on: e === emotion}"
+            @click="chooseEmotion(e)">{{ emotionLabel(e) }}</button>
+        </div>
+        <p class="empty" v-if="!sceneEmotions().length">{{$t('dai.stage.noEmotions')}}</p>
+      </section>
+
+      <section class="block">
+        <h2 class="block-title">{{$t('dai.stage.states')}}</h2>
+        <div class="states">
+          <button class="item state-item" v-for="s in sceneStates()" :class="{on: s.id === state}"
+            @click="play(s.id)">
+            <span>{{ s.id }}</span>
+            <span class="mark" v-if="s.id === idleState">{{$t('dai.stage.idle')}}</span>
+          </button>
+        </div>
+        <p class="empty" v-if="!sceneStates().length">{{$t('dai.stage.noStates')}}</p>
+      </section>
+    </aside>
+
+    <section class="stage">
+      <div class="frame-wrap">
+        <div class="frame" ref="frame"></div>
+        <div class="missing" v-if="!current()">{{$t('dai.stage.missing', {key: scene + '/' + state + '/' + emotion})}}</div>
+      </div>
+      <p class="media-error" v-if="mediaError">{{ mediaError }}</p>
+      <div class="coords">
+        <span class="coord">{{ scene }}</span>
+        <span>/</span>
+        <span class="coord">{{ state }}</span>
+        <span>/</span>
+        <span class="coord">{{ emotionLabel(emotion) }}</span>
+        <span class="badge" v-if="current()">{{ kindNow() }}</span>
+        <span class="badge" v-if="current() && current().loop">{{$t('dai.stage.loop')}}</span>
+        <span class="badge" v-if="current() && current().alpha">{{$t('dai.stage.alpha')}}</span>
+        <span class="badge" v-if="current() && external(current().src)">{{$t('dai.stage.external')}}</span>
+        <span class="badge warn" v-if="alphaSkipped">{{$t('dai.stage.alphaSkipped')}}</span>
+      </div>
+    </section>
+
+    <aside class="inspector">
+      <section class="block" v-show="baseFaces().length">
+        <h2 class="block-title">{{$t('dai.stage.reference')}}</h2>
+        <div class="faces" ref="faces"></div>
+      </section>
+
+      <section class="block">
+        <h2 class="block-title">{{$t('dai.stage.resources')}}</h2>
+        <div class="table-wrap" v-if="rowsOf().length">
+          <table>
+            <thead>
+              <tr>
+                <th>{{$t('dai.stage.colState')}}</th>
+                <th>{{$t('dai.stage.colEmotion')}}</th>
+                <th>{{$t('dai.stage.colSrc')}}</th>
+                <th>{{$t('dai.stage.colKind')}}</th>
+                <th>{{$t('dai.stage.colLoop')}}</th>
+                <th>{{$t('dai.stage.colAlpha')}}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in rowsOf()">
+                <td>{{ r.state }}</td>
+                <td>{{ r.emotion }}</td>
+                <td class="src" :title="r.src">{{ r.src }}</td>
+                <td>{{ r.kind || kindOfSrc(r.src) || '?' }}</td>
+                <td>{{ r.loop ? '✓' : '' }}</td>
+                <td>{{ r.alpha || '' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="empty" v-else>{{$t('dai.stage.noResources')}}</p>
+      </section>
+
+      <section class="block" v-if="model.errors.length">
+        <h2 class="block-title">{{$t('dai.stage.errors', {count: model.errors.length})}}</h2>
+        <ul class="errors">
+          <li v-for="e in model.errors"><code>{{ e.path }}</code> {{ e.message }}</li>
+        </ul>
+      </section>
+    </aside>
+  </main>
+
+  <script setup>
+    import { SAMPLES } from './samples.js'
+    import {
+      ANY, BASE_FACES, IDLE, buildModel, emotionsFor, emotionsOf, isExternal, kindOf, lookup,
+      resourceKind, settleAt,
+    } from './protocol.js'
+    import { baseName, parentOf, toRef, toTree } from './paths.js'
+    import { pushRecent } from './recent.js'
+
+    model = { ok: false, errors: [], name: '', desc: '', base: {}, scenes: [], resources: [] }
+    fileName = ''
+    path = ''
+    source = ''
+    scene = ''
+    state = ''
+    emotion = ''
+    rev = 0
+    mediaError = ''
+    alphaSkipped = false
+    idleState = IDLE
+
+    let doc = null
+
+    dirOf = () => parentOf(path)
+    current = () => lookup(doc, scene, state, emotion)
+    kindNow = () => resourceKind(current())
+    sceneStates = () => (model.scenes.find((s) => s.id === scene) || { states: [] }).states
+    sceneEmotions = () => emotionsOf(model, scene)
+    rowsOf = () => model.resources.filter((r) => r.scene === scene)
+    external = (src) => isExternal(src)
+    kindOfSrc = (src) => kindOf(src)
+
+    faceLabel = (face) => ({
+      front: $t('dai.stage.faceFront'),
+      side: $t('dai.stage.faceSide'),
+      back: $t('dai.stage.faceBack'),
+    }[face] || face)
+
+    // '*' 是通配兜底，界面上不甩星号
+    emotionLabel = (e) => (e === ANY ? $t('dai.stage.anyEmotion') : e)
+
+    // base 三视图：生成参考，不进状态机
+    baseFaces = () => BASE_FACES
+      .filter((face) => model.base[face])
+      .map((face) => ({ id: face, label: faceLabel(face), src: model.base[face] }))
+
+    applyDoc = (d) => {
+      doc = d
+      model = buildModel(d)
+      scene = model.scenes.length ? model.scenes[0].id : ''
+      emotion = sceneEmotions()[0] || ''
+      const at = settleAt(model, scene, emotion)
+      state = at.state
+      if (at.emotion) emotion = at.emotion
+      mediaError = ''
+      alphaSkipped = false
+      rev++
+    }
+
+    // 真实文件：读 → 解析 → 建模 → 记最近（首页跳转、opener、页面指令共用这一条）
+    openTarget = async (url) => {
+      const r = await $mod.$fs.readFile(String(url || ''))
+      if (r && r.ok === false) throw new Error(r.message || $t('dai.err.readFailed'))
+      let text = ''
+      if (typeof r.content === 'string') text = r.content
+      else if (r.content && typeof r.content.text === 'function') text = await r.content.text()
+      else throw new Error($t('dai.err.readFailed'))
+      let parsed
+      try {
+        parsed = JSON.parse(text)
+      } catch (error) {
+        throw new Error($t('dai.err.parse', { err: String((error && error.message) || error) }))
+      }
+      path = r.path || toTree(url)
+      fileName = baseName(path)
+      source = 'file'
+      applyDoc(parsed)
+      pushRecent(path, fileName)
+      return statusNow()
+    }
+
+    // 内置示例：只有协议、没有真实资源文件，舞台用占位图并标「示例」
+    loadSample = (id) => {
+      const d = SAMPLES[id]
+      if (!d) throw new Error($t('dai.err.unknownSample', { id }))
+      path = ''
+      fileName = `${id}.ai.json`
+      source = 'sample'
+      applyDoc(d)
+      return statusNow()
+    }
+
+    chooseScene = (id) => {
+      scene = id
+      emotion = sceneEmotions()[0] || ''
+      const at = settleAt(model, scene, emotion)
+      state = at.state
+      if (at.emotion) emotion = at.emotion
+    }
+
+    chooseEmotion = (e) => {
+      emotion = e
+      if (emotionsFor(model, scene, state).includes(e)) return
+      const at = settleAt(model, scene, e)
+      state = at.state
+      if (at.emotion) emotion = at.emotion
+    }
+
+    play = (id) => {
+      state = id
+      rev++ // 再点一次当前状态也重播
+    }
+
+    // 非循环视频播完后的落点：回 idle（同情绪；idle 没有该情绪时落到 *）。
+    // 已经在 idle 就不再改状态：非循环的 idle 播完停在末帧，不无限重播。
+    settle = () => {
+      const at = settleAt(model, scene, emotion)
+      if (at.state === state && (!at.emotion || at.emotion === emotion)) return
+      state = at.state
+      if (at.emotion) emotion = at.emotion
+    }
+
+    // 页面指令的返回值要能跨通道克隆：响应式代理不能直接传，统一转成纯数据
+    const plain = (value) => JSON.parse(JSON.stringify(value))
+
+    statusNow = () => plain({
+      ok: model.ok,
+      name: model.name,
+      file: fileName,
+      path: toRef(path),
+      source,
+      scene,
+      state,
+      emotion,
+      src: current()?.src || '',
+      errors: model.errors,
+    })
+
+    let lastRoute = ''
+    initPage = async () => {
+      const sample = String($router.query.sample || '')
+      const url = String($router.query.url || '')
+      const key = url + '|' + sample
+      if (key === lastRoute) return
+      lastRoute = key
+      try {
+        if (url) await openTarget(url)
+        else if (sample) loadSample(sample)
+        else throw new Error($t('dai.err.noTarget'))
+      } catch (error) {
+        if (key === lastRoute) lastRoute = ''
+        $message.error(String((error && error.message) || error))
+      }
+    }
+
+    pageDesc = {
+      desc: 'Design AI 形象台：按「场景 × 状态 × 情绪」播放 .ai.json 描述的形象资源，并列出协议错误与缺失资源',
+      commands: [
+        {
+          name: 'open',
+          desc: '打开一个 .ai.json（平台 opener 与首页跳转共用）',
+          help: 'win(id).open({url, paths})；url 是 /fs 引用路径',
+          handler: async (data) => {
+            const url = String(data?.paths?.[0] || data?.url || '')
+            if (!url) throw new Error('open: url required')
+            return openTarget(url)
+          },
+        },
+        {
+          name: 'status',
+          desc: '当前形象与播放位置',
+          help: '无参数。返回 {ok, name, file, path, source, scene, state, emotion, src, errors}',
+          handler: async () => statusNow(),
+        },
+        {
+          name: 'set',
+          desc: '切换场景 / 情绪 / 状态',
+          help: 'win(id).set({scene, state, emotion})；只传要改的维度',
+          handler: async (data) => {
+            const sc = String(data?.scene || '').trim()
+            const e = String(data?.emotion || '').trim()
+            const s = String(data?.state || '').trim()
+            if (sc && !model.scenes.some((x) => x.id === sc)) throw new Error(`set: unknown scene ${sc}`)
+            if (sc) chooseScene(sc)
+            if (e) chooseEmotion(e)
+            if (s) play(s)
+            return statusNow()
+          },
+        },
+        {
+          name: 'validate',
+          desc: '协议校验结果',
+          help: '无参数。返回 {ok, errors:[{path, message}]}',
+          handler: async () => plain({ ok: model.ok, errors: model.errors }),
+        },
+      ],
+    }
+  </script>
+
+  <script>
+    // 舞台媒体与参考图：命令式 DOM，资源地址走 $fs 租约或外链
+    import { createPlayer, mockShot } from './player.js'
+    import { isExternal, resourceKind } from './protocol.js'
+
+    // 裸赋值 = 公开状态：deactive / active 块靠它暂停与恢复
+    player = $refs.frame ? createPlayer($refs.frame) : null
+    const frameEl = $refs.frame || null
+    const reportSize = (w, h) => {
+      if (frameEl && w && h) frameEl.style.setProperty('--frame-ratio', w + ' / ' + h)
+    }
+    const facesHost = $refs.faces || null
+    $scope.addCleanup(() => {
+      if (player) player.dispose()
+    })
+
+    let token = 0
+    let leases = []
+    const closeLeases = () => {
+      for (const lease of leases) {
+        try { lease.close() } catch { /* 已关闭 */ }
+      }
+      leases = []
+    }
+
+    const resolveSrc = async (src) => {
+      if (isExternal(src)) return String(src)
+      const lease = await $mod.$fs.resolve($data.dirOf() + '/' + src)
+      leases.push(lease)
+      return lease.url
+    }
+
+    const render = async () => {
+      const mine = ++token
+      closeLeases()
+      $data.mediaError = ''
+      $data.alphaSkipped = false
+      if (!player) return
+      const r = $data.current()
+      if (!r) {
+        player.clear()
+        return
+      }
+      const kind = resourceKind(r)
+      const label = String(r.src || '')
+      if ($data.source === 'sample') {
+        await player.show({ kind, mock: true, label, onSize: reportSize })
+        return
+      }
+      try {
+        const webmUrl = await resolveSrc(label)
+        let url = webmUrl
+        let fallbackUrl = ''
+        // 同路径 .mov 约定（相对路径与外链同一规则）：src 以 .webm 结尾时，只把扩展名换成 .mov 去试；
+        // 取不到或加载失败就回退 .webm。协议文件里不写 .mov。
+        if (!r.alpha && /\.webm$/i.test(label)) {
+          const movLabel = label.replace(/\.webm$/i, '.mov')
+          try {
+            url = await resolveSrc(movLabel)
+            fallbackUrl = webmUrl
+          } catch {
+            url = webmUrl
+            fallbackUrl = ''
+          }
+        }
+        const alpha = r.alpha ? await resolveSrc(String(r.alpha)) : ''
+        if (mine !== token) return
+        await player.show({
+          kind,
+          url,
+          alpha,
+          fallbackUrl,
+          loop: !!r.loop,
+          label,
+          onSize: reportSize,
+          onEnded: () => $data.settle(),
+          onError: (error) => {
+            $data.mediaError = $t('dai.stage.loadFailed', { src: label, err: String((error && error.message) || error) })
+          },
+          onNotice: () => {
+            $data.alphaSkipped = true
+          },
+        })
+      } catch (error) {
+        if (mine !== token) return
+        player.clear()
+        $data.mediaError = $t('dai.stage.loadFailed', { src: label, err: String((error && error.message) || error) })
+      }
+    }
+
+    // 参考三视图：只在文档变化时重画；租约单独持有，不随状态切换关闭
+    let faceToken = 0
+    let faceLeases = []
+    const closeFaceLeases = () => {
+      for (const lease of faceLeases) {
+        try { lease.close() } catch { /* 已关闭 */ }
+      }
+      faceLeases = []
+    }
+
+    const renderFaces = async () => {
+      const mine = ++faceToken
+      closeFaceLeases()
+      if (!facesHost) return
+      facesHost.textContent = ''
+      for (const face of $data.baseFaces()) {
+        const fig = document.createElement('figure')
+        fig.className = 'face'
+        const img = document.createElement('img')
+        img.className = 'face-img'
+        img.alt = face.label
+        const cap = document.createElement('figcaption')
+        cap.textContent = face.label
+        fig.append(img, cap)
+        facesHost.appendChild(fig)
+        if ($data.source === 'sample') {
+          img.src = mockShot(face.src)
+          continue
+        }
+        try {
+          let url = face.src
+          if (!isExternal(face.src)) {
+            const lease = await $mod.$fs.resolve($data.dirOf() + '/' + face.src)
+            faceLeases.push(lease)
+            url = lease.url
+          }
+          if (mine !== faceToken) return
+          img.src = url
+        } catch (error) {
+          if (mine !== faceToken) return
+          img.remove()
+          fig.classList.add('broken')
+          cap.textContent = $t('dai.stage.loadFailed', { src: face.src, err: String((error && error.message) || error) })
+        }
+      }
+    }
+
+    $watch(
+      () => [$data.scene, $data.state, $data.emotion, $data.rev, $data.source].join('|'),
+      () => { render() },
+    )
+    $watch(
+      () => [$data.rev, $data.source].join('|'),
+      () => { renderFaces() },
+    )
+  </script>
+
+  <script deactive>
+    if (player) player.pause()
+  </script>
+
+  <script active>
+    initPage()
+    if (player) player.resume()
+  </script>
+</body>
+
+</html>

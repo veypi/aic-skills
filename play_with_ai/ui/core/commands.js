@@ -24,7 +24,8 @@ export function createCommands({ manager, games }) {
     const gameId = String(data?.game || manager.currentId())
     const game = gameOf(gameId)
     if (!game) throw new Error(`未知游戏「${gameId}」（用 games 查看可用游戏）`)
-    if (!ctx || !ctx.sessionId) throw new Error('start: 缺少执行方身份（sessionId）')
+    if (!ctx || !ctx.sessionId) throw new Error('start: 缺少调用方会话身份（ctx.sessionId 由平台注入，不要自己传 sessionId 参数）')
+    if (!ctx.agentId) throw new Error('start: 缺少 agent 身份（ctx.agentId），绑定后无法推送回合通知')
     if (gameId !== manager.currentId()) manager.switchGame(gameId)
     const s = manager.current()
     await s.ready

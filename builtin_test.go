@@ -13,15 +13,15 @@ import (
 
 func TestListAndOpen(t *testing.T) {
 	names := List()
-	if len(names) != 14 {
-		t.Fatalf("List = %v, want fourteen static skills", names)
+	if len(names) != 15 {
+		t.Fatalf("List = %v, want fifteen static skills", names)
 	}
 	for _, name := range []string{"create", "vhtml", "office_studio", "aic_guide"} {
 		if !slices.Contains(names, name) {
 			t.Errorf("resource package %s missing", name)
 		}
 	}
-	want := map[string]bool{"browser": true, "cua": true, "blender": true, "create": true, "vhtml": true, "office_studio": true, "drawio": true, "design": true, "hello": true, "ppt_studio": true, "video_studio": true, "play_with_ai": true, "3d_maker": true, "aic_guide": true}
+	want := map[string]bool{"browser": true, "cua": true, "blender": true, "create": true, "vhtml": true, "office_studio": true, "drawio": true, "design": true, "design_ai": true, "hello": true, "ppt_studio": true, "video_studio": true, "play_with_ai": true, "3d_maker": true, "aic_guide": true}
 	for _, n := range names {
 		if !want[n] {
 			t.Fatalf("unexpected builtin package %q in %v", n, names)

@@ -115,7 +115,7 @@ func Zip(name string) ([]byte, error) {
 // Frontmatter 读 SKILL.md frontmatter 顶层 name/version（`---` 围栏内
 // 无缩进 `key: value`；不引 yaml 依赖，只取两个标量键）。宽松提取，仅供
 // 内嵌场景取版本真相（本包 Version）；aic 侧
-// 完整契约走 skillhub parseSkillMD（yaml KnownFields 严格解析），两端各取
+// 完整契约走 skillhub parseSkillMD（yaml 解析，未知字段忽略），两端各取
 // 所需——frontmatter 字段契约真相 = aic docs/reference/skill.md §1。
 func Frontmatter(doc []byte) (name, version string) {
 	lines := strings.Split(string(doc), "\n")

@@ -13,7 +13,7 @@ icon: fa-solid fa-compass
 
 纯手册包——**没有 UI 页、没有接口、没有设备命令**。讲解动作全部用平台已有的原生指令
 （`open` / `click` / `highlight` / `screenshot` / `close`），走 page 通道。
-本文所有结论都在当前平台版本**实测过**（2026-11-16）。
+本文所有结论都在当前平台版本**实测过**（2026-12-15）。
 
 ## 0. 何时用 / 何时不用
 
@@ -122,7 +122,7 @@ clean()
 | 会话（单个） | `/agents/{id}/sessions/{cid}` | 指定会话的对话界面（会话页落到具体会话时就是这个 URL） |
 | 会话记录 | `/agents/{id}/sessions` | 该 Agent 的全部会话 |
 | 实时语音 | `/agents/{id}/real` | Realtime 语音对话，边说边听 |
-| 任务 | `/agents/{id}/tasks` | 定时 / 后台任务：状态、目标、恢复、追消息 |
+| 任务 | `/tasks` | **平台级任务面板（跨 Agent）**：状态条、任务树、详情弹窗；`?agent_id={id}` 只看某个 Agent |
 | Agent 设置 | `/agents/{id}/settings` | 基本信息 / 系统提示词 / 工具 / 关联技能 / **记忆** |
 | 技能中心 | `/skills` | 我的 / 我的发布 / 广场 / 收藏（**讲技能先点「广场」**，新用户「我的」是空的） |
 | 技能详情 | `/skills/detail/cloud/{id}` | 版本、说明、包内文件、Fork / 下载 |
@@ -155,7 +155,7 @@ clean()
 | 换个 AI 伙伴 | `/agents` → 「创建 Agent」：名称、模型、头像；再到 `/agents/{id}/settings` 写系统提示词与可用工具 |
 | 让 AI 记住长期偏好 | 在对话里直接说「记住 …」；长期记忆在 `/agents/{id}/settings` → 「记忆」页签里可看可改 |
 | 给 AI 装能力 | `/agents/{id}/settings` → 「关联技能」绑定；或 `/skills` 广场里收藏 |
-| 让 AI 按时干活 | `/agents/{id}/tasks` 新建任务：定时跑、后台跑，状态可暂停 / 恢复 / 关闭 |
+| 让 AI 按时干活 | `/tasks` 新建任务：定时跑、后台跑，状态可暂停 / 恢复 / 关闭；从某个 Agent 进来会带 `?agent_id={id}` 过滤 |
 | 语音对话 | `/agents/{id}/real`，或在会话菜单里选「实时对话」 |
 | 让 AI 动手做本机的事 | `/hosts` → 装客户端并连上 → 之后 AI 能读写这台机器（受逐次授权约束） |
 | 找文件 / 存文件 | `/fs` 左侧「位置」：云盘是你的空间，浏览器文件是这台浏览器本地，设备目录是连上的机器 |
@@ -223,7 +223,8 @@ clean()
 - **侧边栏要先判状态**：窄条 / 展开、左 / 顶，决定哪些元素能标
 - **`[vref="X"]` 的首个匹配可能是 `<style>` 标签**（loader 给模板样式也打了 vref）→ 查组件根用具体 class
 - **带参数的路由要带参数**：`/skills/cloud/{skill_id}` 打到不存在的包会显示「资源不存在」；
-  `/agents/`（带尾斜杠）会回到 Agent 列表页，不是 404
+  `/agents/`（带尾斜杠）会回到 Agent 列表页，不是 404；
+  `/tasks?agent_id={id}` 的 `agent_id` 只是过滤参数，任务面板本身是平台级页面（旧手册里的 `/agents/{id}/tasks` 已不存在）
 - 讲完**必须清场**：`highlight({win_id, clear:true})` + `close({id})` + `clean()`（清 `pick()` 临时属性）；
   点开的折叠也复原（标注用户自己也能关——气泡有 ×、Esc 也能关——但 AI 讲完仍要自己清干净）
 

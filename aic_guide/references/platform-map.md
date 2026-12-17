@@ -1,6 +1,6 @@
 # 平台页面地图（普通用户可见的全部路由）
 
-> 路由表来自平台 `ui/routes.js`；每页的聚光点都在当前平台版本**实测过**（2026-11-22）。
+> 路由表来自平台 `ui/routes.js`；每页的聚光点都在当前平台版本**实测过**（2026-12-15）。
 > **定位一律用 `demo-playbook.md` §2.1 的 `pick(win_id, sel)`**：换过页后裸选择器会命中页面缓存里的旧页。
 > 平台改版后选择器可能失效——失效时用 `demo-playbook.md` §3.4 的探针脚本重找，别硬套。
 > URL 一律**相对路径**（不要写 `http://localhost:4000/...`）。
@@ -13,20 +13,34 @@
 | `/agents/{agent_id}/sessions/{session_id}` | 会话页（指定会话） | 指定会话的对话界面；聚光点同「会话页」 | 同上 |
 | `/agents/{agent_id}/real` | 实时语音对话 | Realtime：开始/停止、音色、模型 | `.rt-avatar-wrap`、`.rt-controls`、`.rt-action`（开始/停止）、`.rt-model`、`.chip-voice`（音色） |
 | `/agents/{agent_id}/sessions` | 会话记录 | 该 Agent 的全部会话 | `.hero`、`.name-row`、`.avatar`、`.nav-actions`、`.v-btn.rounded-full` |
-| `/agents/{agent_id}/tasks` | 任务 | 定时 / 后台任务：状态、目标、恢复、追消息 | `.v-tab-item`（全部/活跃/已暂停/已关闭）、`.task-card`、`.task-card-title`、`.task-card-goal`、`.panel.sidebar`、`.pagination` |
-| `/agents/{agent_id}/settings` | Agent 设置 | 基本信息 / 系统提示词 / 工具 / 关联技能 / **记忆** | `.v-tab-item`（五个页签）、`.tab-panel:not([style*="display: none"])`（当前面板）、`.form-group`、`.model-chip`、`.voice-picker`（音色）、`.topbar-actions`（删除/取消/保存） |
+| `/agents/{agent_id}/settings` | Agent 设置 | 基本信息 / 系统提示词 / 工具 / 关联技能 / **记忆** | `.page-title`、`.topbar-actions`（删除 / 保存）、`.v-tab-item`（五个页签）、`.tab-panel:not([style*="display: none"])`（当前面板）、`.form-grid`、`.form-label`、`.v-input__inner`、`.model-chip` / `.chip-name` / `.chip-level` / `.reasoning-range`、`.voice-picker`（音色）、`.grant-chip`（审批策略）、`.basic-layout`、`.basic-figure` / `.figure-btn`（更换头像） |
 | `/agents` | Agent 列表 | 你的 AI 伙伴、官方 Agent、创建入口 | `.hero-title`、`.stat-chip`、`.agent-search`、`.agent-card`、`.card-name`、`.card-desc`、`.card-meta`（模型）、`button.v-btn.v-btn--colored`（创建 Agent） |
 | `/agents/new` | 创建 Agent | 名称 / 模型 / 头像 / 系统提示词 / 工具 | `.v-tab-item`、`.form-grid`、`.form-group`、`.model-chip` |
 
 > **会话区要点**：`.header-fill` 点击才展开会话列表（`toggleSessions`），默认收起；
 > 标之前先 `click` 展开，标完再点一次收起。完整会话列表另一份在**左侧栏** Agent 组里。
 
+> **条件性元素（不满足条件时标不到，会报 `is not visible`）**：
+> `.header-action`（`+` 新建会话）只在**已有会话**时出现（新建会话态不显示）；
+> `.attachments`（附件预览）只有先选了图片/文件才可见。
+
+## 任务（平台级）
+
+| 路由 | 页面 | 讲什么 | 聚光点（实测） |
+| --- | --- | --- | --- |
+| `/tasks` | 任务面板 | 跨 Agent 的任务树：状态条、类型筛选、进度、搜索、新建任务 | `.topbar .brand-title`、`button.v-btn--colored`（新建任务）、`.task-search`、`.status-strip`、`.strip-item`（全部/就绪/运行中/完成/失败/取消）、`.strip-progress`、`.filter-chip`（类型筛选）、`.tree`、`.tree-group`、`.row`、`.row-title`、`.row-meta` |
+| `/tasks?agent_id={agent_id}` | 任务面板（只看某个 Agent） | 从 Agent 会话页 / 会话菜单跳过来时带的过滤参数 | 同上 |
+
+> **详情是弹窗，不是侧栏**：先 `click` `.tree .row` 打开，再标 `.dlg-head`、`.dlg-title`、`.dlg-meta`、
+> `.dlg-close`、`.dsec`、`.dlabel`、`.dtext`、`.dl-row`、`.dlist-item`；讲完点 `.dlg-close` 复原。
+> **旧的 `/agents/{agent_id}/tasks` 已不存在**——任务系统是平台级基础设施，Agent 只是任务的默认执行模板。
+
 ## 技能
 
 | 路由 | 页面 | 讲什么 | 聚光点（实测） |
 | --- | --- | --- | --- |
 | `/skills` | 技能中心 | 我的 / 我的发布 / 广场 / 收藏 | `.v-tab-item`（四个页签，**index 2 = 广场**）、`.skills-search`、`.skill-card`、`.card-name`、`.card-desc`、`.card-fav`（收藏星标）、`.section-actions`（新建技能） |
-| `/skills/detail/cloud/{skill_id}` | 技能详情 | 版本、说明、包内文件、Fork / 下载 | `.head-main`、`.v-tag`（公开/私有）、`.skill-desc`、`.info-grid`、`.row-item`（包内文件清单）、`.head-actions`（打开界面 / Fork / 下载） |
+| `/skills/detail/cloud/{skill_id}` | 技能详情 | 版本、说明、界面/接口/数据表、Fork / 下载 | `.head-main`、`.v-tag`（公开/私有）、`.skill-desc`、`.sec` / `.sec-title`（基本信息 / 界面 / 接口 / 数据表）、`.info-grid`、`.info-item`、`.row-list .row-item`（界面/接口/数据表条目，没有则 `.empty-copy`）、`.mdv-host`（SKILL.md 正文渲染）、`.head-actions`（打开界面 / Fork / 下载） |
 | `.../members` | 成员与授权 | 谁能用这个私有包 | `.invite-form`（邀请）、`.hint`（席位 0 / 0）、`.v-empty`（暂无关联用户） |
 | `.../data` | 数据表管理 | 包的数据表 | 与详情同壳，往下滚到数据表段 |
 | `/skills/cloud/{skill_id}` | 技能自己的界面 | 包内 UI 裸入口 | 用包自带手册的引导脚本，别自己猜 |
@@ -59,8 +73,8 @@
 
 | 路由 | 页面 | 讲什么 | 聚光点（实测） |
 | --- | --- | --- | --- |
-| `/aigc` | 生成中心 | 图片 / 视频 / 语音任务与产物、状态筛选 | `.page-title`、`.v-tab-item`（全部/图片/视频/语音）、`.status-select`、`.asset-grid`、`.asset-card`、`.asset-cover`、`.status-badge`、`.asset-prompt`、`.pagination` |
-| `/models` | 模型目录 | 模型分组、定价、默认参数、测试模型、自建端点 | `.mp-toolbar`、`.mp-search`、`.v-input__inner`（类型筛选）、`.mp-group`、`.mp-item`、`.mp-item-name`、`.mp-item-sub`（定价）、`.mp-detail`、`.mp-head-actions`（测试模型 / 编辑 / 删除）、`.mp-tabs`、`button.v-btn.v-btn--colored`（模型端点） |
+| `/aigc` | 生成中心 | 图片 / 视频 / 语音任务与产物、状态筛选 | `.page-title`、`.v-tab-item`（全部/图片/视频/语音）、`.status-select`、`.asset-grid`、`.asset-card`、`.asset-cover`、`.status-badge`、`.asset-prompt`、`.pagination`（**仅多页时出现**） |
+| `/models` | 模型目录 | 模型分组、定价、默认参数、测试模型、自建端点 | `.mp-toolbar`、`.mp-title`、`.mp-search`、`.mp-group`、`.mp-item`、`.mp-item-name`、`.mp-item-sub`（定价）、`button.v-btn.v-btn--colored`（服务商接入）；**先 `click` `.mp-item` 进详情**才有 `.mp-detail`、`.mp-head-actions`、`.mp-tabs` |
 | `/voices` | 音色广场 | 音色分组、试听、自建额度 | `.toolbar`、`.quota`（自定义音色 0/10）、`.search`、`.group`、`.group-head`、`.card`、`.name`、`.play`（试听）、`.badge`（内置 / 女声 / 语言）、`button.v-btn.v-btn--colored`（创建音色） |
 
 ## 网关
@@ -68,18 +82,18 @@
 | 路由 | 页面 | 讲什么 | 聚光点（实测） |
 | --- | --- | --- | --- |
 | `/gateways` | 网关管理 | 外部渠道（QQ / 微信等）接入与在线状态 | `.page-title`、`.primary-btn`（新建网关）、`.gw-row`、`.gw-name`、`.platform-badge`（平台）、`.status-dot`（在线 / 离线）、`.gw-id` |
-| `/gateways/new`、`/gateways/{gateway_id}` | 新建 / 网关详情 | 平台、语言、接入方式、开关 | `.gd-title`、`.gd-id`、`.gd-dot`（在线状态）、`.gd-btn`（编辑）、`.gd-btn.danger`（删除）、`.gd-card`、`.gd-kv`（平台 / 语言 / 接入方式）、`.gd-toggle` |
+| `/gateways/new`、`/gateways/{gateway_id}` | 新建 / 网关详情 | 平台、语言、接入方式、开关 | `.gd-topbar`、`.gd-back`、`.gd-badge`（平台）、`.gd-title`、`.gd-id`、`.gd-dot`（在线状态）、`.gd-card`、`.gd-kv`（平台 / 语言 / 接入方式 / 默认语音 / 创建时间）、`.gd-card-title`、`.gd-empty`（暂无会话频道）；`.gd-btn`（编辑 / 删除）与 `.gd-toggle`（默认语音开关）**只对自建网关出现**，内置 default 网关不显示 |
 | `/gateways/{gateway_id}/routes/{route_id}` | 会话频道控制台 | 该外部会话的记录与代发 | `.gw-conv-title`、`.gw-conv-sub`、`.gw-bubble`、`.gw-bubble-text`、`.gw-input`、`.gw-input-bar`、`.gw-btn.gw-history`、`.gw-file`、`.gw-empty` |
 
 ## 用量与费用
 
 | 路由 | 页面 | 讲什么 | 聚光点（实测） |
 | --- | --- | --- | --- |
-| `/usage` | 用量概览 | 余额、调用数、Token、缓存命中、热力图 | `.balance-pill`（余额）、`.quick-range`（今天 / 近 7 天 / 近 30 天）、`.ov-table`、`.mix-center`（缓存命中）、`.token-heatmap` |
-| `/usage/calls` | 调用记录 | 逐条调用：时间、模型、Tokens、成本 | `.logs-toolbar`、`.table-wrap`、`.cache-rate`（缓存命中）、`.cost-cell`、`.status-200` |
+| `/usage` | 用量概览 | 当前积分、调用数 / Token / 成本、缓存命中、成功率、热力图、趋势 | `.top .meta .num`（当前积分）、`.top-r .seg button`（今天 / 近 7 天 / 近 30 天，`.on` 为当前）、`.date`、`.pane`、`.figs`、`.fig`、`.fig-label`、`.fig-value`、`.fig-sub`（环比）、`.token-heatmap`、`.trend`、`.attr-row`（来源占比）、`.mix-row` / `.mix-name` / `.mix-val` / `.mix-pct`（缓存命中）、`.q-row` / `.q-label` / `.q-value`（成功率 / 错误）、`.table-wrap`（模型明细） |
+| `/usage/calls` | 调用记录 | 逐条调用：时间、模型、Tokens、成本 | `.logs-header`、`.pager-info`、`.table-wrap`、`.cache-item` / `.cache-rate`（缓存命中）、`.cost-cell`、`.status-200` |
 | `/usage/credits` | 额度与收支 | 余额、充值 / 兑换、存储空间配额、额度来源 | `.balance-value`、`.balance-actions`（充值 / 兑换）、`.quota-item` / `.quota-nums`（存储空间）、`.tab`（额度来源 / 消费记录）、`.source-gift`、`.status-active` |
 
-> **余额与成本是两回事**：`/usage` 的 `.balance-pill` 是账户余额，`.cost-cell` 是单次调用花费。
+> **余额与成本是两回事**：`/usage` 顶栏的 `.meta .num` 是账户积分余额，`.cost-cell` 是单次调用花费。
 
 ## 设置
 
@@ -95,7 +109,7 @@
 
 | 路由 | 页面 | 讲什么 | 聚光点（实测） |
 | --- | --- | --- | --- |
-| `/about` | 关于（产品落地页） | 访客可见的产品介绍 | `.eyebrow`（PUBLIC BETA）、`.hero-title`、`.hero-subtitle`、`.hero-actions`（继续工作 / 查看应用成果 / 查看技术架构）、`.btn-primary` |
+| `/about` | 关于（产品落地页） | 访客可见的产品介绍 | `.hero`、`.hero-copy h1`（主标题，内含 `.hero-title-accent`）、`.eyebrow`（PUBLIC BETA）、`.hero-subtitle`、`.hero-actions`（继续工作 / 查看应用成果 / 查看技术架构）、`.btn-primary`、`.proof-card`、`.section-head` |
 | `/users/{user_id}` | 公开用户主页 | 公开资料与公开技能 | `.user-card`、`.avatar`、`.username`、`.nickname`、`.stats-card`、`.stat-item`（公开技能 / Tokens）、`.heatmap-card` |
 
 ## OS 外壳（窗口 / 侧边栏 / 启动器）

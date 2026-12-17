@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta name="description" content="Design AI 形象台首页：打开 / 新建 .ai.json，最近记录与内置示例"
+    details="形象 = 一个目录：<agent_name>.ai.json + 同目录资源。没有打开文档时显示本页；打开与新建走平台 $fs 选择器。">
+  <title>{{$t('dai.home.title')}}</title>
+  <style>
+    body {
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-md);
+      height: 100%;
+      margin: 0;
+      padding: var(--spacing-md);
+      container-type: inline-size;
+      overflow: auto;
+    }
+
+    .bar {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-sm);
+      flex-wrap: wrap;
+    }
+
+    .title {
+      margin: 0;
+      font-size: var(--font-size-lg);
+      flex: 1;
+      min-width: 8rem;
+    }
+
+    .actions {
+      display: flex;
+      gap: var(--spacing-sm);
+    }
+
+    .btn {
+      border: 1px solid var(--border-color);
+      background: var(--bg-color-tertiary);
+      color: var(--text-color);
+      border-radius: var(--radius-lg);
+      padding: var(--spacing-sm) var(--spacing-md);
+      font-size: var(--font-size-sm);
+      cursor: pointer;
+    }
+
+    .btn.primary {
+      background: var(--color-primary);
+      color: var(--color-primary-text);
+      border-color: transparent;
+    }
+
+    .btn.ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--text-color-secondary);
+      padding: var(--spacing-xs) var(--spacing-sm);
+    }
+
+    .error {
+      margin: 0;
+      border-left: 2px solid var(--color-danger);
+      padding-left: var(--spacing-xs);
+      color: var(--color-danger);
+      font-size: var(--font-size-xs);
+      white-space: pre-wrap;
+    }
+
+    .panel {
+      background: var(--bg-color-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: var(--spacing-md);
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-sm);
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-sm);
+    }
+
+    .panel-title {
+      margin: 0;
+      font-size: var(--font-size-sm);
+      color: var(--text-color-secondary);
+      flex: 1;
+    }
+
+    .rows {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .row-wrap {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-xs);
+    }
+
+    .row {
+      flex: 1;
+      display: flex;
+      align-items: baseline;
+      gap: var(--spacing-sm);
+      text-align: left;
+      border: 0;
+      background: transparent;
+      color: var(--text-color);
+      padding: var(--spacing-xs) var(--spacing-sm);
+      border-radius: var(--radius-lg);
+      cursor: pointer;
+      font-size: var(--font-size-sm);
+      min-width: 0;
+    }
+
+    .row:hover {
+      background: var(--bg-color-tertiary);
+    }
+
+    .row-name {
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .row-path,
+    .row-time {
+      color: var(--text-color-tertiary);
+      font-size: var(--font-size-xs);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .row-path {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .empty {
+      margin: 0;
+      color: var(--text-color-tertiary);
+      font-size: var(--font-size-sm);
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-xs);
+      font-size: var(--font-size-sm);
+      color: var(--text-color-secondary);
+    }
+
+    .field input,
+    .field textarea {
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      background: var(--bg-color);
+      color: var(--text-color);
+      padding: var(--spacing-xs) var(--spacing-sm);
+      font: inherit;
+      resize: vertical;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--spacing-xs);
+    }
+
+    .chip {
+      border: 1px solid var(--border-color);
+      background: var(--bg-color);
+      color: var(--text-color);
+      border-radius: var(--radius-lg);
+      padding: 2px var(--spacing-sm);
+      font-size: var(--font-size-xs);
+      cursor: pointer;
+    }
+
+    .chip.on {
+      border-color: var(--color-primary);
+      color: var(--color-primary);
+    }
+
+    .tiles {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+      gap: var(--spacing-sm);
+    }
+
+    .tile {
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-xs);
+      text-align: left;
+      border: 1px solid var(--border-color);
+      background: var(--bg-color);
+      color: var(--text-color);
+      border-radius: var(--radius-lg);
+      padding: var(--spacing-sm);
+      cursor: pointer;
+    }
+
+    .tile:hover {
+      border-color: var(--color-primary);
+    }
+
+    .tile-name {
+      font-weight: 600;
+      font-size: var(--font-size-sm);
+    }
+
+    .tile-desc {
+      color: var(--text-color-secondary);
+      font-size: var(--font-size-xs);
+    }
+
+    .tag {
+      align-self: flex-start;
+      font-size: var(--font-size-xs);
+      color: var(--text-color-tertiary);
+      border: 1px dashed var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 0 var(--spacing-xs);
+    }
+
+    @container (max-width: 30rem) {
+      .row-path {
+        display: none;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="bar">
+    <h1 class="title">{{$t('dai.home.title')}}</h1>
+    <div class="actions">
+      <button class="btn primary" @click="onOpen()">{{$t('dai.home.open')}}</button>
+      <button class="btn" @click="toggleNew()">{{$t('dai.home.new')}}</button>
+    </div>
+  </header>
+
+  <p class="error" v-if="homeErr" role="alert">{{ homeErr }}</p>
+
+  <section class="panel" v-if="creating">
+    <h2 class="panel-title">{{$t('dai.home.newTitle')}}</h2>
+    <label class="field">
+      <span>{{$t('dai.home.name')}}</span>
+      <input v:value="draftName" />
+    </label>
+    <label class="field">
+      <span>{{$t('dai.home.desc')}}</span>
+      <textarea v:value="draftDesc" rows="3"></textarea>
+    </label>
+    <div class="field">
+      <span>{{$t('dai.home.scenes')}}</span>
+      <div class="chips">
+        <button v-for="s in sceneChoices" class="chip" :class="{on: draftScenes.includes(s)}"
+          @click="toggleScene(s)">{{s}}</button>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" @click="create()">{{$t('dai.home.create')}}</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2 class="panel-title">{{$t('dai.home.recent')}}</h2>
+      <button class="btn ghost" v-if="recent.length" @click="onClear()">{{$t('dai.home.clear')}}</button>
+    </div>
+    <p class="empty" v-if="!recent.length">{{$t('dai.home.noRecent')}}</p>
+    <ul class="rows" v-else>
+      <li class="row-wrap" v-for="r in recent">
+        <button class="row" @click="go(r.path)">
+          <span class="row-name">{{ r.name }}</span>
+          <span class="row-path">{{ displayPath(r.path) }}</span>
+          <span class="row-time">{{ formatTime(r.time) }}</span>
+        </button>
+        <button class="btn ghost" @click="onRemove(r.path)">{{$t('dai.home.remove')}}</button>
+      </li>
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2 class="panel-title">{{$t('dai.home.samples')}}</h2>
+    <div class="tiles">
+      <button class="tile" v-for="id in sampleIds()" @click="goSample(id)">
+        <span class="tile-name">{{ samples[id].name }}</span>
+        <span class="tile-desc">{{ samples[id].desc }}</span>
+        <span class="tag">{{$t('dai.home.sampleTag')}}</span>
+      </button>
+    </div>
+  </section>
+
+  <script setup>
+    import { SAMPLES, sampleIds } from './samples.js'
+    import { FORMAT } from './protocol.js'
+    import { clearRecent, loadRecent, pushRecent, removeRecent } from './recent.js'
+    import { parentOf, toRef } from './paths.js'
+
+    samples = SAMPLES
+    sceneChoices = ['avatar', 'half', 'full']
+    creating = false
+    draftName = ''
+    draftDesc = ''
+    draftScenes = ['avatar']
+    recent = loadRecent()
+    homeErr = ''
+
+    const errMsg = (e) => String((e && e.message) || e)
+
+    const startDir = () => {
+      const first = (recent[0] && recent[0].path) || ''
+      return first ? parentOf(first) : ''
+    }
+
+    formatTime = (ts) => {
+      const value = Number(ts)
+      if (!value) return ''
+      try {
+        return $mod.$i18n.d(new Date(value), { dateStyle: 'medium', timeStyle: 'short' })
+      } catch {
+        return ''
+      }
+    }
+
+    displayPath = (path) => toRef(path)
+
+    go = (path) => {
+      $router.push('stage?url=' + encodeURIComponent(toRef(path)))
+    }
+
+    goSample = (id) => {
+      $router.push('stage?sample=' + encodeURIComponent(id))
+    }
+
+    onOpen = async () => {
+      try {
+        homeErr = ''
+        const file = await $mod.$fs.pickFiles({ accept: ['.ai.json'], multiple: false, start: startDir() })
+        if (file) go(file.path)
+      } catch (error) {
+        homeErr = $t('dai.home.openFailed', { err: errMsg(error) })
+        $message.error(homeErr)
+      }
+    }
+
+    toggleNew = () => {
+      creating = !creating
+    }
+
+    toggleScene = (s) => {
+      if (draftScenes.includes(s)) draftScenes = draftScenes.filter((x) => x !== s)
+      else draftScenes = [...draftScenes, s]
+    }
+
+    // 新建：先选保存位置，再写入只有设定、没有三视图与资源的协议文件——打开后逐条报缺失，而不是空白
+    create = async () => {
+      const name = String(draftName || '').trim()
+      if (!name) {
+        $message.warning($t('dai.home.needName'))
+        return
+      }
+      try {
+        homeErr = ''
+        const picked = await $mod.$fs.pickSavePath({
+          name: name + '.ai.json',
+          ext: '.ai.json',
+          accept: ['.ai.json'],
+          start: startDir(),
+        })
+        if (!picked) return
+        const doc = {
+          format: FORMAT,
+          name,
+          desc: String(draftDesc || '').trim() || name,
+          base: {},
+          scenes: [...draftScenes],
+          resources: [],
+        }
+        const written = await $mod.$fs.writeFile(picked.path, JSON.stringify(doc, null, 2) + '\n')
+        const tree = (written && written.path) || picked.path
+        pushRecent(tree, name + '.ai.json')
+        creating = false
+        draftName = ''
+        draftDesc = ''
+        go(tree)
+      } catch (error) {
+        homeErr = $t('dai.home.newFailed', { err: errMsg(error) })
+        $message.error(homeErr)
+      }
+    }
+
+    onRemove = (path) => {
+      removeRecent(path)
+      recent = loadRecent()
+    }
+
+    onClear = () => {
+      clearRecent()
+      recent = []
+    }
+  </script>
+</body>
+
+</html>
