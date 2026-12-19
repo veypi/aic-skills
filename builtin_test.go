@@ -125,7 +125,7 @@ func TestCreateDataTemplateUsesExplicitRowid(t *testing.T) {
 	list := readSkillFile(t, dir, "templates/skill/api/get.list.sqlx")
 	remove := readSkillFile(t, dir, "templates/skill/api/post.remove.sqlx")
 	if !hasID {
-		if !strings.Contains(list, "rowid as id") || !strings.Contains(remove, "rowid = :id") {
+		if !strings.Contains(list, "rowid as id") || !strings.Contains(remove, "rowid = {{json.id}}") {
 			t.Fatalf("schema has no id; SQL must expose/use rowid explicitly:\n%s\n%s", list, remove)
 		}
 	}
