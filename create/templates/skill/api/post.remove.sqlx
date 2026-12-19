@@ -1,1 +1,1 @@
-delete from items where user_id = :user_id and rowid = :id
+delete from items where user_id = {{ctx.user_id}} and rowid = {{json.id}}

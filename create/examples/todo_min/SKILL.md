@@ -22,7 +22,7 @@ keywords: [示例, 待办, tables, sqlx, 数据面, pageDesc, Host, Pod, 批处�
 | `{url_prefix}/api/todo_remove` | POST | `id` | 删除 |
 | `{url_prefix}/api/todo_clear_done` | POST | 无 | 删除当前用户全部已完成 |
 
-所有接口强制 `user_id = :user_id`（服务端注入，不可伪造）——每个用户只看/只改自己的数据。表上的 `(user_id, id)` 联合唯一索引允许不同用户使用相同业务 id，同时阻止同一用户重复写入。
+所有接口按 `{{ctx.user_id}}` 过滤（服务端注入，不可伪造）——每个用户只看/只改自己的数据。表上的 `(user_id, id)` 联合唯一索引允许不同用户使用相同业务 id，同时阻止同一用户重复写入。
 
 AI 的 page exec 调用示例（Host 或 Cloud/Pod 仍可用 exec/vsh 内建 curl）：
 

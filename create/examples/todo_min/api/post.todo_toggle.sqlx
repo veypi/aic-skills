@@ -1,3 +1,3 @@
 -- POST {url_prefix}/api/todo_toggle —— 设完成状态
-UPDATE todos SET done = CAST(:done AS INTEGER)
-WHERE user_id = :user_id AND id = :id
+UPDATE todos SET done = CAST({{json.done}} AS INTEGER)
+WHERE user_id = {{ctx.user_id}} AND id = {{json.id}}

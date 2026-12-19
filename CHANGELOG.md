@@ -4,6 +4,10 @@
 
 两个版本面：**模块版本**（本文件 / tag `vX.Y.Z`，Go 依赖面）与**技能版本**（各 `SKILL.md` frontmatter 的 `version:`，进入 `skills.builtin` 指纹）。内容更新 bump 技能版本以触发自动定版；事件执行时无条件整包覆盖，不做版本大小比较。契约或结构变化 bump 模块版本。
 
+## 0.4.14 — 2026-12-19
+
+- **`create` 数据面手册对齐现行 SQLx**：取值统一 `{{ctx/query/form/json/header}}` 模板，补角色文件名门禁、共享数据集与每用户私有数据边界，模板和 todo_min 示例同步；写返回明确为 `{rows: [], affected?, last_insert_id?}`，补 `{url_prefix}` = `/skills/cloud/{skill_id}` 定义。技能版本 `create` 1.0.21 → 1.0.22。
+
 ## 0.4.13 — 2026-12-16
 
 - **`cua` 接入 cua-driver 0.76.3 embedded 模式**：MyGo 桌面版从包内 `aic_cua/` 启动纯二进制，先起 `serve --embedded` daemon，再以 `mcp --embedded` 代理 stdio；macOS TCC 授权归 `com.ivec.ai`，与系统 CuaDriver 隔离。显式 CLI 路径、PATH 与系统 app 保持 standalone；代理退出后回收 daemon 与私有 socket。技能版本 `cua` 1.3.6 → 1.4.0，手册补 0.76.3 的批量动作、脚本、状态验证与观察能力。回归：`go test ./cua/src/...`，Windows/Linux 交叉编译。
