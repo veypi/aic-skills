@@ -189,18 +189,18 @@ curl "$base/api/todos"       # 完成后一次读回校验
 const res = await fetch('/api/skills/{skill_id}/tables_sqlx', {
   method: 'POST',
   headers: {'Content-Type': 'application/json'},
-  body: JSON.stringify({sql: 'select rowid as id, title, qty from items order by rowid desc limit 20'}),
+  body: JSON.stringify({sql: 'select title, qty from items order by title desc limit 20'}),
 })
 if (!res.ok) throw new Error('query failed: HTTP ' + res.status)
 return await res.json()
 ```
 
-- body：`sql`（必填）+ `args`（`?` 位置绑定数组）**或** SQL 内的 `{{...}}` 模板（`{{json.x}}` = 请求体其余字段、`{{query.x}}`、`{{header.x}}`、`{{ctx.*}}`），两者互斥。旧 `params`（`:name` 命名绑定）已移除。
+- body：`sql`（必填）+ `args`（`?` 位置绑定数组）**或** SQL 内的 `{{...}}` 模板（`{{json.x}}` = 请求体其余字段、`{{query.x}}`、`{{header.x}}`、`{{ctx.*}}`），两者互斥。旧 `params`（`:name` 命名绑定）已移除。PostgreSQL 由平台把 `?` 重绑定为 `$1..$n`。
 - **单语句 + 首词白名单**：
-  - `SELECT` / `WITH` / `EXPLAIN` → 只读连接，最多 1000 行（超出 `truncated: true`）
-  - `INSERT` / `UPDATE` / `DELETE` / `REPLACE` → 读写连接，返回 `affected` / `last_insert_id`
+  - `SELECT` / `WITH` / `EXPLAIN` → 只读路径，最多 1000 行（超出 `truncated: true`）；外部数据库在只读事务中执行。
+  - `INSERT` / `UPDATE` / `DELETE` / `REPLACE` → 读写路径，返回 `affected` / `last_insert_id`；`REPLACE` 不是 PostgreSQL 语法，PG 的 `last_insert_id` 返回 0。
   - 其它（DDL、`PRAGMA`、`ATTACH`、事务）→ 400；表结构变更仍归表声明 + additive 迁移。
-- 返回 `{rows: [...], truncated?, affected?, last_insert_id?}`；行句柄是 SQLite `rowid`（平台不生成隐式业务主键）。
+- 返回 `{rows: [...], truncated?, affected?, last_insert_id?}`；平台不生成隐式业务主键，SQLite 行句柄 `rowid` 不适用于外部库。
 
 ### 6.2 结构化行后台（不想手写 SQL 时）
 
@@ -210,19 +210,22 @@ return await res.json()
 | POST | `/api/skills/{skill_id}/tables/{table}` | 插行（JSON 对象） |
 | GET / PUT（PATCH 同义） / DELETE | `/api/skills/{skill_id}/tables/{table}/{rowid}` | 单行读/改/删，行句柄即 `rowid`；行不存在 404 |
 
+- 平台通用行后台依赖 SQLite `rowid`，因此结构化行 CRUD 只对 SQLite 实例开放；PostgreSQL/MySQL 实例用 `.sqlx` 或 owner 原始 SQL 管理数据。
+
 ### 6.3 坑
 
-- 写 CTE（`WITH … DELETE/UPDATE`）按读分流，会原样报 `attempt to write a readonly database`——改写普通 `DELETE`。
-- 管理面看不到 `PRAGMA` / `sqlite_master`（被白名单挡）；只能在平台内部直连物理库 `/skills/{skill_id}.sqlite`（包目录外，版本交换不动它）排障，那不是给包代码用的路径。
+- 写 CTE（`WITH … DELETE/UPDATE`）在 SQLite 会被只读连接拒绝并原样报错——改写普通 `DELETE`；外部数据库由只读事务拒绝写入。
+- SQLite 管理面看不到 `PRAGMA` / `sqlite_master`（被白名单挡）；只能在平台内部直连物理库 `/skills/{skill_id}.sqlite`（包目录外，版本交换不动它）排障，那不是给包代码用的路径。
 - 调试接口的行为要跟 `.sqlx` 对齐验收：接口里能查到的行，行后台/原始 SQL 也应一致——不一致就是身份或角色用错了。
 
 ## 7. SQL 书写规范
 
-- 当前运行时是**每个技能包自己的 SQLite 库**，不是 sqlite/MySQL/PG 三库执行面；SQL 按这一真实边界书写。
-- **禁字符串拼接 SQL**（`{{...}}` 模板绑定是唯一传参方式）；字段与表名用小写下划线，查询字段明确列出（不要 `select *`）。
+- 数据库是**技能实例配置**，不在包文件或 `manifest.json` 中声明：owner 在平台「管理数据」页选择 SQLite / PostgreSQL / MySQL 并填写外部 DSN；新实例默认 SQLite。DSN 保存后不回显，也不会随 fork 或发布复制；Driver 为 SQLite 时任何 DSN 都不生效，库文件只能位于平台约定路径。
+- **运行时默认是每个技能实例自己的 SQLite 库**；包内 SQL 仍按实例所选驱动的方言书写，不要假设一套 SQL 在三库完全等价。
+- **禁字符串拼接 SQL**（`{{...}}` 模板绑定是唯一传参方式）；字段与表名用小写下划线，查询字段明确列出（不要 `select *`）。模板和 `args` 统一用 `?` 绑定，PostgreSQL 由平台重绑定为 `$1..$n`。
 - 禁多语句；表结构走声明式 additive 迁移，**不要在 sqlx 里写 DDL**——这是作者与审核红线，不要依赖运行时是否恰好拦截。
-- 不使用自增列；需要行句柄时显式写 `rowid`，需要业务主键时按 §1 自行声明并生成。
-- 分页用 `limit cast({{query.limit | 20}} as integer) offset cast({{query.offset | 0}} as integer)`；总数可用窗口函数 `count(*) over () as total` 随行返回。
+- 不使用自增列；需要业务主键时按 §1 自行声明并生成。`rowid` 与平台通用行后台只在 SQLite 可用；PostgreSQL 不保证 `last_insert_id`，需要新行标识时用 `returning`。
+- 分页用 `limit {{query.limit | 20}} offset {{query.offset | 0}}`（值恒为绑定参数）；总数可用窗口函数 `count(*) over () as total` 随行返回。
 
 ## 8. 常见坑
 
