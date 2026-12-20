@@ -125,3 +125,18 @@ Short imperative subjects scoped to one change (e.g. `feat(cua): …`, `docs: �
 update `VERSION`, add the `CHANGELOG.md` section, commit, tag `vX.Y.Z`, push, then bump the
 `require` in the consumer (aic) — local development there uses the root `go.work` instead of
 `replace` directives.
+
+## Branching & Release
+
+- `main` is the trunk (stable line); `dev` is the development branch. Day-to-day work happens on `dev`;
+  `main` takes no direct commits.
+- Release flow:
+  1. Get the tests green on `dev` (`go test ./...`; for packages with UI also `vhtml check <pkg>/ui`
+     and the i18n scan)
+  2. Update the CHANGELOG version section, the package's `SKILL.md` frontmatter `version` and any
+     affected docs
+  3. Commit and push `dev`
+  4. Merge `dev` into `main`
+  5. Tag the release on `main` and publish it
+  6. Switch back to `dev`
+- Never force-push or delete `main` / `dev`; a published tag is never rewritten.
