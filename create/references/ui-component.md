@@ -51,7 +51,7 @@
 
 自定义标签按路径映射：`<user-card>` → `/user/card.html`；`<agent-list>` → `/agent/list.html`。
 
-**所有自定义组件都必须写完整开闭标签**：用 `<user-card></user-card>`、`<v-input ...></v-input>`，禁止 `<user-card />`、`<v-input />`。这不只是 vhtml-ui 的限制；自闭合写法可能造成后续兄弟节点不渲染，而 `vhtml check` 仍通过，静态检查后必须看实际组件结构。
+**所有自定义组件都必须写完整开闭标签**：用 `<user-card></user-card>`、`<v-input ...></v-input>`，禁止 `<user-card />`、`<v-input />`。这不只是官方组件的限制；自闭合写法可能造成后续兄弟节点不渲染，而 `vhtml check` 仍通过，静态检查后必须看实际组件结构。
 
 ## 3. 状态与模板语法
 
@@ -100,7 +100,7 @@
 
 ## 4. 样式与官方组件
 
-**优先使用平台官方 `vhtml-ui`，不要重复造按钮、输入框、卡片、表格、标签页、弹窗或 toast。**
+**优先使用平台官方组件（vhtml 内置的 `/v` 组件库，如 `v-btn`、`v-input`、`v-card`、`v-table`、`v-tabs`、`v-dialog`、`$message`），不要重复造按钮、输入框、卡片、表格、标签页、弹窗或 toast。**
 开发前先查询当前平台的真实组件文档（不是凭记忆猜属性）：
 
 ```sh
