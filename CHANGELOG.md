@@ -2,7 +2,11 @@
 
 版本号见 [VERSION](VERSION)，遵循 SemVer：破坏性变更进位 minor。
 
-两个版本面：**模块版本**（本文件 / tag `vX.Y.Z`，Go 依赖面）与**技能版本**（各 `SKILL.md` frontmatter 的 `version:`，进入 `skills.builtin` 指纹）。内容更新 bump 技能版本以触发自动定版；事件执行时无条件整包覆盖，不做版本大小比较。契约或结构变化 bump 模块版本。
+两个版本面：**模块版本**（本文件 / tag `vX.Y.Z`，Go 依赖面）与**技能版本**（各 `SKILL.md` frontmatter 的 `version:`，进入 `skills.builtin` 指纹）。日常内容修改不 bump；用户决定发布时统一 bump 受影响技能版本以触发自动定版。事件执行时无条件整包覆盖，不做版本大小比较；契约或结构变化 bump 模块版本。
+
+## 0.4.15 — 2026-12-27
+
+- **vhtml 手册与框架上游同步**：合并仓内版与技能版各自缺失的现行运行时契约、slot 校验辅助及 fragment 安全约束。`vhtml/SKILL.md` 现是 `../vhtml/ui/docs/SKILL.md` 的整文件发布镜像，frontmatter 也一致；发布时技能版本 `vhtml` 0.5.3 → 0.5.4。
 
 ## 0.4.14 — 2026-12-19
 
