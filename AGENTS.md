@@ -31,6 +31,9 @@ Boundary (contract truth: aic `docs/reference/skill.md`):
   `CHANGELOG.md` / `AGENTS.md` at the root, plus [docs/index.md](docs/index.md) as the map.
   Skill manuals stay inside their package (`<skill>/SKILL.md`, `<skill>/references/`) —
   they are published content, not repo docs, and are never moved into `docs/`.
+- `vhtml/SKILL.md` is the exact publication mirror of `../vhtml/ui/docs/SKILL.md`, including
+  frontmatter. Update the framework source first, copy the whole file, then verify with
+  `cmp ../vhtml/ui/docs/SKILL.md vhtml/SKILL.md`; do not maintain separate prose in this repo.
 
 - `<skill>/SKILL.md` — the only required file; frontmatter + body.
 - `<skill>/manifest.json` — optional schema-1 package declaration (`ui.pages` and/or `host`).

@@ -1,6 +1,6 @@
 ---
 name: vhtml
-version: 0.5.3
+version: 0.5.4
 nickname: vhtml 前端指南
 description: Develop and troubleshoot pages and components with the browser-only vhtml framework. Use for vhtml templates, reactive state and list identity, lifecycle and resource cleanup, routing, module context, i18n, or rendering performance. Explains framework usage and its boundaries for application authors.
 keywords: [vhtml, 前端, 组件, 响应式, 列表标识, 生命周期, 路由, 模块上下文, i18n, 渲染性能]
@@ -149,7 +149,8 @@ Nearest ancestor `<vrouter>` view, local to the current router subtree.
 | API | description |
 | --- | --- |
 | `push(to, data?)` / `replace(to, data?)` | navigate; `data: { params, query, hash }` |
-| `back()` / `forward()` / `go(n)` | history navigation |
+| `back(fallback?, data?)` / `forward()` / `go(n)` | history navigation; when there is no previous entry (memory-history stack bottom, or the app itself has not navigated yet in browser history) `back()` lands on `fallback` (default `'/'`) via `replace` — pass `null` to fall back to the old no-op behavior |
+| `canGoBack()` | whether a previous entry exists inside this view's own history (the predicate `back()` uses to decide between going back and using the fallback) |
 | `current` | `{ path, fullPath, params, query, hash, meta, layout }` |
 | `params` / `query` | shortcuts to `current.params` / `current.query` |
 | `setQuery(patch, opts?)` / `setParams(patch, opts?)` | merge/replace then navigate; `opts: { mode: 'replace' \| 'push', merge }` |
@@ -236,6 +237,7 @@ Do not expect native document, storage, Worker, iframe, SVG foreignObject/SMIL, 
 ```
 
 - `v-html` 只在 `<div>` 上编译：写在其它元素（`<span>` / `<li>` …）上时属性会原样留在 DOM 上、内容永远不渲染；框架现在对这种写法直接报错，`vhtml check` 也会报出来。用 `<div v-html="...">`，列表项等需要包一层 `<div>`。
+- `v-html` 普通模块内容总是先消毒：支持 Sanitizer API 时通过原生 `Element.setHTML()` 写入；否则动态加载 DOMPurify 回退（独立 chunk，不进入首屏主包），并返回 TrustedHTML 以兼容 Trusted Types CSP。脚本、内联事件及 Sanitizer 默认禁止的内容会被移除；保留下来的 vhtml 指令仍会编译。unsafe 模块继续使用自己的 `renderPolicy.html()`，不叠加第二套策略。
 - Text interpolation: function values are auto-invoked, object values are auto-`JSON.stringify`-ed.
 - Event modifiers: `.stop`, `.prevent`, `.self`, `.delay[500ms|1s]`; key aliases: `space`, `esc`, `up`, `down`, `left`, `right`, `del`, `ins` (e.g. `@keyup.esc="close()"`).
 - Special events: `@outerclick` (click outside the element).
@@ -313,7 +315,7 @@ Pages normally do NOT need `$router.onChange`: entering a page always fires `act
 | --- | --- | --- |
 | `v-if="open"` | when false, the branch DOM, component instances and owned resources are disposed | use for an expensive view that can be recreated; its local state resets on the next mount |
 | `v-show="open"` / CSS hiding | DOM, component state, watchers and tasks remain | use when retaining the mounted view is intentional; hiding alone does not save this work |
-| cached route becomes inactive | component state and subscriptions remain; `deactive` runs | stop visible-only animation/polling in `deactive`, restart in `active`; dispose is the final release |
+| cached route becomes inactive | page DOM stays connected but parked (`content-visibility:hidden` + `inert`, `display:none` fallback); component state and subscriptions remain; `deactive` runs | stop visible-only animation/polling in `deactive`, restart in `active`; dispose is the final release. Parking preserves the browser rendering cache, so re-entry avoids a full layout/paint |
 
 For a disposable child, a parent condition such as `<heavy-panel v-if="panelOpen"></heavy-panel>` is enough; the child does not need its own visibility observer. Framework activation covers route state and document visibility, not arbitrary CSS hiding or a custom host's minimized state. A host that preserves hidden views should pass visibility explicitly and let those views stop their display work. Neither deactivation nor CSS hiding automatically freezes reactive subscriptions or cancels all `$scope` tasks.
 
@@ -321,7 +323,7 @@ For a disposable child, a parent condition such as `<heavy-panel v-if="panelOpen
 
 - **Who removes DOM owns the dispose**: before externally removing an element that hosts vhtml content (instances / bindings), call `disposeNode(el)` (exported from `vhtml/component-instance.js`). It cleans the whole subtree and is idempotent (returns `false` when there was nothing to clean).
 - The framework handles disposal at all its own removal points (`v-for` / `v-if` / `:vsrc` / `v-html` / page destroy). An external `el.remove()` without `disposeNode` is still cleaned up automatically, but logs a dev warning (`disposed via observer fallback`) — treat that warning as a bug in the removing code and switch to `disposeNode`. The warning only fires for DOM created from vhtml templates; foreign DOM (e.g. elements owned by third-party libraries) is cleaned up silently.
-- Route-cached pages survive DOM removal via the instance field `keepOnDetach` (managed by the router).
+- Route-cached pages survive in the DOM as parked subtrees (`content-visibility:hidden` + `inert`, or `display:none` on unsupported browsers); the instance field `keepOnDetach` still guards staged/legacy detach paths.
 
 ## Refs and Parent-to-Child Calls
 
@@ -470,6 +472,7 @@ Route record fields:
 <vrouter history="memory" prefix="/panel" initial="/list"></vrouter>
 <vrouter history="panelA"></vrouter>
 <vrouter routes="/admin_routes.js"></vrouter>
+<vrouter transition="fade"></vrouter>  <!-- 可选原生 View Transition；reduced-motion 自动直连 -->
 <vrouter :routes="routes"></vrouter>
 <vrouter :routes="{ routes, path_prefix: '/panel', component_prefix: '/panel-ui', beforeEnter }"></vrouter>
 <vrouter :routes="routes" :params="{ app_id: appId }"></vrouter>
@@ -485,6 +488,8 @@ Route record fields:
 - `<a>` is intercepted only when compiled under a RouterView runtime, with automatic `active` attribute on path match.
 - Virtual routers inject bare `location` / `history` into `$sys`; outside a virtual router those names fall through to `window`. Virtual histories do not update `document.title` (their resolved `title` only lands on the host element's `__title`).
 - Debug logging: `localStorage.debug`.
+- Router links (`<a>` compiled in a RouterView) prefetch the target page and layout templates on `pointerover` / keyboard `focusin`, using background scheduling (`scheduler.postTask` → idle callback → timeout). This only warms `templateLoader`: setup, route guards and business data fetching do not run. Current/cached pages, redirects, downloads, `reload`, `_blank` and non-router links are skipped; repeated hovers deduplicate through the route prefetch set and the loader's in-flight cache.
+- `transition="fade"` opts into `document.startViewTransition()` around the existing synchronous navigation commit. Unsupported browsers and `prefers-reduced-motion: reduce` use the direct commit path. No default animation is enabled without the attribute.
 
 ## `$bus`
 
@@ -519,13 +524,21 @@ $mod.$bus.off('evt', fn)
 | API | description |
 | --- | --- |
 | `$t(key, { count, ...vars })` | translate; `{{var}}` interpolation, `.zero` / `.one` / `.other` plural forms |
-| `$i18n.setLocale(lang)` / `getLocale()` | current locale, shared across modules in the page |
+| `$i18n.setLocale(preference)` | set locale preference, shared across modules; `system` follows the OS/browser language |
+| `$i18n.getPreference()` / `getLocale()` | stored preference / resolved real locale used by translations and Intl |
+| `$i18n.subscribe(fn)` / `refreshLocale()` | subscribe to preference/resolved changes / re-resolve `system` after `languagechange` |
 | `$i18n.load(messages, merge = true)` | load translations; `merge: false` replaces |
 | `$i18n.d(date, opts?)` | `Intl.DateTimeFormat` |
 | `$i18n.n(num, opts?)` | `Intl.NumberFormat` |
 | `$i18n.c(num, currency, opts?)` | currency formatting |
 | `$i18n.rtf(value, unit, opts?)` | relative time ("3 days ago") |
 | `$i18n.has(key, locale?)` / `getLocales()` | key existence / loaded locale list |
+
+Preference vs resolved locale: `setLocale('system')` stores only the preference (`localStorage['i18n_locale']`); `getLocale()`, `$i18n.locale`, `$t`, the Intl helpers and `document.documentElement.lang` always use the resolved real locale. Modules of one page share both the preference and the subscriber set — `subscribe(fn)` returns an unsubscribe function, and same-value writes do not notify. Only the `system` preference needs re-resolving when the OS/browser language changes, and the app entry owns that hook:
+
+```js
+window.addEventListener('languagechange', () => $mod.$i18n.refreshLocale())
+```
 
 Key scanning via CLI:
 
@@ -569,7 +582,7 @@ vhtml check --json               # findings as a JSON array (agent consumption)
 
 ## Reactivity Contract & Pitfalls
 
-Nested plain objects and arrays are reactive — no manual wrapping is needed in component data. Updates are batched: multiple writes within the same task collapse into one refresh. Keep watch getters and binding expressions free of writes: mutations made during dependency collection do not notify subscribers.
+Nested plain objects and arrays are reactive — no manual wrapping is needed in component data. Updates are batched: multiple writes within the same task collapse into one refresh. Component mounting additionally cooperates with the browser's input scheduling: after 50ms of continuous compilation the loader yields once (`scheduler.yield()`, `setTimeout(0)` fallback) before compiling the next component, so large page mounts do not become one long task. Single-component compilation and `flushSync()` stay synchronous. Keep watch getters and binding expressions free of writes: mutations made during dependency collection do not notify subscribers.
 
 **Change gate**: a watcher callback fires only when the value actually changed (`Object.is` comparison). Pass `{ equality: null }` to `$watch` for an always-run subscription. A getter returning a fresh array/object on every evaluation passes this gate each time; return a scalar or stable reference when that expresses the dependency you need. `v-for` additionally compares the collected keys, order and values before updating rows.
 
@@ -592,7 +605,7 @@ v-for tracks items automatically; there is no `:key` attribute (it compiles as a
 | primitive items (string/number) | array position | value changes patch in place, DOM kept |
 | the same object twice in one list | separate occurrences sharing one record | both rows render and receive shared field updates; repeated occurrences can reuse by position, so do not use them to represent independent editable records |
 
-Structural edits (insert / remove / reorder): either in-place mutators (`splice` / `unshift` / `sort`) or copy-then-assign (`slice()` / spread + assign back) — both are safe; kept items retain identity, so their DOM is preserved and physically re-ordered.
+Structural edits (insert / remove / reorder): either in-place mutators (`splice` / `unshift` / `sort`) or copy-then-assign (`slice()` / spread + assign back) — both are safe; kept items retain identity, so their DOM is preserved and physically re-ordered. Where `Node.moveBefore()` is available, row reordering uses it instead of disconnect/reinsert, preserving focus, iframe/media playback and custom-element internal state (`connectedMoveCallback`); other browsers keep the previous fragment-reinsert behavior.
 
 For example, inside a component:
 
