@@ -3,7 +3,7 @@
   "ui": {
     "pages": {
       "index": {
-        "desc": "通过 H.264 流查看和控制设备主桌面"
+        "desc": "通过 H.264/HEVC 流查看和控制设备桌面（支持多显示器与虚拟屏）"
       }
     }
   },
@@ -19,6 +19,9 @@
       "streams": {
         "view": {
           "address_env": "CUA_STREAM_ADDR"
+        },
+        "control": {
+          "address_env": "CUA_CONTROL_STREAM_ADDR"
         }
       }
     }

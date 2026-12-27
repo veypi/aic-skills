@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ACK_WATCHDOG_MS,
+  DECODE_STALL_MS,
+  DECODE_STALL_MIN_PENDING,
   CuaCast,
   MAX_DECODE_QUEUE,
   codecFromAnnexB,
@@ -104,7 +105,6 @@ function fixture(t, options = {}) {
   const cast = new CuaCast({
     connection,
     decoderFactory: callbacks => new FakeDecoder(callbacks, world),
-    startupFlush: false,
     frame: value => {
       world.frames.push(value);
       if (options.frame) options.frame(value);
@@ -305,32 +305,24 @@ test('IDR discards a genuinely stuck decode queue at the GOP boundary', t => {
   assert.deepEqual(f.acks(), [2n, 1n]);
 });
 
-test('ACK watchdog confirms an output that never arrives and close clears its timer', t => {
-  t.mock.timers.enable({apis: ['setTimeout']});
+test('close is idempotent and releases pending entries and stream once', t => {
   const f = fixture(t);
   f.frame(7, {idr: true, au: concat(SPS, IDR)});
-  t.mock.timers.tick(ACK_WATCHDOG_MS - 1);
-  assert.deepEqual(f.acks(), []);
-  t.mock.timers.tick(1);
-  assert.deepEqual(f.acks(), [7n]);
+  assert.ok(f.cast.pendingAcks.size > 0, 'in-flight frame stays pending until output or close');
   f.cast.close();
   assert.equal(f.cast.pendingAcks.size, 0);
   assert.equal(f.world.decoders[0].closed, true);
   assert.equal(f.world.streamClosed, 1);
   f.cast.close();
   assert.equal(f.world.streamClosed, 1);
-  t.mock.timers.tick(ACK_WATCHDOG_MS * 2);
-  assert.deepEqual(f.acks(), [7n]);
 });
 
-test('watchdog also confirms dropped frames and timers do not survive close', t => {
-  t.mock.timers.enable({apis: ['setTimeout']});
+test('skipped non-IDR frames are ACKed immediately and close is safe', t => {
   const f = fixture(t);
   f.frame(4, {au: DELTA});
   assert.deepEqual(f.acks(), [4n]);
   f.frame(5, {idr: true, au: concat(SPS, IDR)});
   f.cast.close();
-  t.mock.timers.tick(ACK_WATCHDOG_MS * 2);
   assert.deepEqual(f.acks(), [4n]);
 });
 
@@ -368,16 +360,12 @@ test('unsupported decoder configuration is a session failure, not an endless IDR
   assert.deepEqual(f.acks(), [1n]);
 });
 
-test('startup flush exposes a decoder that returns no frame', async t => {
+test('decoder never uses flush (WebKit flush resets keyframe state)', t => {
   const f = fixture(t);
-  f.cast.startupFlush = true;
   f.frame(1, {idr: true, au: concat(SPS, IDR)});
-  await tick();
-  assert.equal(f.world.flushes, 1);
-  assert.equal(f.world.errors.length, 1);
-  assert.equal(f.world.errors[0].code, 'cast_flush_empty');
-  assert.equal(f.world.errors[0].fatal, true);
-  assert.match(f.world.errors[0].message, /without a decoded frame/);
+  f.frame(2, {au: DELTA});
+  assert.equal(f.world.flushes || 0, 0);
+  assert.equal(f.world.chunks.length, 2);
 });
 
 // 自有错误必须带稳定 code：页面靠 code 选本地化文案，诊断原文留在 message 里。
@@ -401,12 +389,33 @@ test('self-generated cast errors carry stable codes', t => {
   assert.equal(f.world.errors.at(-1).code, 'cast_missing_codec');
 });
 
-test('a decoder that never outputs reports a stable timeout code', t => {
-  t.mock.timers.enable({apis: ['setTimeout']});
+test('pipeline-held tail frames never trigger a false stall on a sparse screen', t => {
   const f = fixture(t);
   f.frame(1, {idr: true, au: concat(SPS, IDR)});
-  t.mock.timers.tick(ACK_WATCHDOG_MS + 1);
-  assert.equal(f.world.errors.at(-1).code, 'cast_decode_timeout');
+  // 模拟静态副屏：只有少量尾帧留在解码器内未吐出，长时间无新输出。
+  const t0 = performance.now();
+  for (let n = 0; n < 20; n++) f.cast.checkStall(t0 + n * DECODE_STALL_MS);
+  assert.equal(f.world.errors.length, 0);
+  assert.equal(f.world.decoders[0].closed, false);
+  assert.equal(f.cast.metrics.keyframeRequests, 0);
+});
+
+test('genuinely stalled decoder recovers via reset+IDR then fails fatal if still stuck', t => {
+  const f = fixture(t);
+  f.frame(1, {idr: true, au: concat(SPS, IDR)});
+  for (let seq = 2; seq <= DECODE_STALL_MIN_PENDING + 2; seq++) f.frame(seq, {au: DELTA});
+  const t0 = performance.now();
+  f.cast.checkStall(t0 + DECODE_STALL_MS + 10);
+  assert.equal(f.world.decoders[0].closed, true, 'stage 1 resets wedged decoder');
+  assert.ok(f.cast.metrics.keyframeRequests >= 1, 'stage 1 requests keyframe');
+  assert.equal(f.world.errors.length, 0, 'stage 1 gives recovery a chance before failing session');
+
+  // 新解码器同样喂入超过在途配额但仍无任何输出 → 第二阶段报 fatal。
+  f.frame(100, {idr: true, au: concat(SPS, IDR)});
+  for (let seq = 101; seq <= 101 + DECODE_STALL_MIN_PENDING; seq++) f.frame(seq, {au: DELTA});
+  f.cast.checkStall(t0 + DECODE_STALL_MS * 3 + 20);
+  assert.equal(f.world.errors.at(-1).code, 'cast_decode_stalled');
+  assert.equal(f.world.errors.at(-1).fatal, true);
 });
 
 // 设备侧的会话错误保留上游原文（不硬翻），但仍然带稳定 code 与 fatal 标记。

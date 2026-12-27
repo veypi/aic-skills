@@ -9,6 +9,7 @@ import (
 const (
 	msgFrame   byte = 1
 	msgControl byte = 2
+	msgInput   byte = 3
 	msgAck     byte = 4
 )
 
@@ -77,13 +78,29 @@ func framePayload(frame castFrame) ([]byte, error) {
 }
 
 type streamControl struct {
-	Type         string `json:"type"`
-	Codec        string `json:"codec,omitempty"`
-	Width        int    `json:"width,omitempty"`
-	Height       int    `json:"height,omitempty"`
-	SourceWidth  int    `json:"source_width,omitempty"`
-	SourceHeight int    `json:"source_height,omitempty"`
-	FPS          int    `json:"fps,omitempty"`
-	Scope        string `json:"scope,omitempty"`
-	Error        string `json:"error,omitempty"`
+	Type         string        `json:"type"`
+	Codec        string        `json:"codec,omitempty"`
+	CodecFamily  string        `json:"codec_family,omitempty"`
+	Width        int           `json:"width,omitempty"`
+	Height       int           `json:"height,omitempty"`
+	SourceWidth  int           `json:"source_width,omitempty"`
+	SourceHeight int           `json:"source_height,omitempty"`
+	FPS          int           `json:"fps,omitempty"`
+	Bitrate      string        `json:"bitrate,omitempty"`
+	MaxDimension int           `json:"max_dimension,omitempty"`
+	Profile      string        `json:"profile,omitempty"`
+	DisplayID    string        `json:"display_id,omitempty"`
+	NativeInput  bool          `json:"native_input"`
+	CaptureID    uint64        `json:"capture_id,omitempty"`
+	Scope        string        `json:"scope,omitempty"`
+	Error        string        `json:"error,omitempty"`
+	ID           uint64        `json:"id,omitempty"`
+	Action       string        `json:"action,omitempty"`
+	OK           *bool         `json:"ok,omitempty"`
+	DurationMS   int64         `json:"duration_ms,omitempty"`
+	Displays     []displayInfo `json:"displays,omitempty"`
+	Peers        int           `json:"peers,omitempty"`
+	InputQueue   int           `json:"input_queue,omitempty"`
+	InputDone    uint64        `json:"input_done,omitempty"`
+	InputErrors  uint64        `json:"input_errors,omitempty"`
 }
