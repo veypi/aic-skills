@@ -1,6 +1,6 @@
 ---
 name: cua
-version: 1.4.0
+version: 1.4.1
 description: 通过设备上的官方 CuaDriver MCP 操作应用、原生窗口和浏览器。
 ---
 
@@ -9,15 +9,18 @@ description: 通过设备上的官方 CuaDriver MCP 操作应用、原生窗口�
 Pod 经统一 commands 机制拉起本包自带启动器（`src/`，Go）：`cua` 负责定位官方
 `cua-driver` 并以 **embedded 模式**运行——先起 `serve --embedded` daemon，再用
 `mcp --embedded` 代理把 pod 的 stdio MCP 通道接到 daemon 的私有 socket；独立的
-`cua_cast` 负责主桌面 H.264 画面流。工具名、描述、参数、结果全部来自上游；pod 对
+`cua_cast` 负责桌面 H.264/HEVC 画面流（`view`）与低延迟人工输入/控制流（`control`）。工具名、描述、参数、结果全部来自上游；pod 对
 cua 没有任何专属代码与配置——本包与普通第三方包同一 manifest 契约，只是作为官方包
 随发行预装。
 
 ## 安装与构建
 
-Desktop 与 CLI 发行包**预装本包并附带预编译的 `bin/cua` 与 `bin/cua_cast`**：pod 启动时自动定版到
+Desktop 预装本包并附带预编译的 `bin/cua`、`bin/cua_cast`，以及 macOS 上的原生采集器 **`bin/cua_sck`**
+（ScreenCaptureKit 采集 + VideoToolbox 硬编，源码 `cua/native/cua_sck.m`，由 aic-pod `make skill-bin-<darwin-arch>`
+用 `xcrun clang` 编译并随包释放，不入库二进制）：pod 启动时自动定版到
 `~/.aic/packages/cua`，无需 `commands install` 与 Go 工具链；包随 pod 版本整体更新，
-不可 `commands install/update/uninstall`。
+不可 `commands install/update/uninstall`。源码自建的 `cua_cast` 若找不到同目录 `bin/cua_sck`（或
+`CUA_CAST_NATIVE=0`），自动回退 FFmpeg 采集，不需要 `cua_sck` 也能工作。
 
 源码运行 pod（没有随包二进制的环境）才需要手动构建：
 
@@ -80,57 +83,118 @@ cua get_window_state --help      # 按 inputSchema 渲染参数表
 
 多步工作沿用同一 `session`；动作用最新观察的 `element_token`，失效后重新观察，不重放可能已执行的动作。完整工具 schema 以 `cua <tool> --help` 与 `commands info cua --schema` 为准。
 
-## 主桌面 H.264 UI
+## 桌面实时画面与人工控制 UI
 
-UI `/skills/cloud/cua` 只提供**主显示器桌面的 H.264 实时画面与控制**，没有应用窗口列表、
-截图轮询、图像预览或其他旧画面路径。它通过
-`connection.openStream({command:'cua_cast',name:'view'})` 接收视频，CUA MCP 仅用于权限诊断
-和输入动作；页面不会调用 `get_desktop_state` / `get_window_state`，也不补抓 `capture_id`。
+UI `/skills/cloud/cua` 提供桌面实时 H.264/HEVC 画面与人工控制，没有截图轮询或 `get_window_state`
+补图路径。它同时打开两条独立流（在 manifest 的 `cua_cast` 下声明，pod 自动注入各自的 loopback 地址）：
 
-旧 Pod、没有 WebCodecs、推流失败或持续无帧都直接进入错误状态，**没有任何 fallback**。
-只有手动重试才重新开流。无帧错误附带接收、提交解码、实际解码、跳过计数及最后解码错误。
-首个 IDR 后会显式 `flush()` 一次，解码器仍无输出或 flush 失败会立即报错。
+- **`view`**（`command:'cua_cast', name:'view'`，env `CUA_STREAM_ADDR`）：视频画面流。
+- **`control`**（`command:'cua_cast', name:'control'`，env `CUA_CONTROL_STREAM_ADDR`）：独立 SCTP stream
+  的人工输入与控制命令通道（`CuaControl`，`ui/control.js`），与视频字节队列解耦；control 流断线按
+  1s→2s→4s（封顶 5s）退避重连，视频流本身不受影响。
 
-`cua_cast` 只在有订阅者时启动 FFmpeg，最后一个订阅者断开后停止。macOS 使用
-`avfoundation + h264_videotoolbox`，Windows 使用 `ddagrab + h264_mf`（DXGI Desktop Duplication）；默认 30fps、
-4Mbps、GOP 15、无 B 帧、最大编码边长 1920。视频参数由 **`cua_cast`** 这个命令定义读取（不是 `cua`），
-用 `commands config cua_cast` 配置：
+画面只在页面与平台窗口可见时开启；无 WebCodecs 或会话级推流失败直接进入错误状态，不抓截图兜底。
+跳帧等 IDR、解码报错时页面主动经 `view` 上行发送 kind=2 CONTROL `{"type":"request_idr"}`（原生编码器立即强制 IDR，
+FFmpeg 路径按 ≥2s 限速重启采集换关键帧）。**流式解码期间绝不调用 `decoder.flush()`**——实测 WebKit（WKWebView）
+的 `VideoDecoder` 在 `flush()` 后会重置内部关键帧状态，下一帧给 P 帧即同步抛 `DataError: Key frame is required`；
+硬解也会把末尾参考帧驻留在内部管道里（静态画面下不一定立即吐尾帧），因此不做逐帧短超时，而是由 `CuaCast.checkStall`
+按当前解码代的 `pendingOutputs.size`（reset 即清零）做进展型判断：持续 ≥8 个在途帧且 4s 零解码输出时先重置解码器
+并强制请求 IDR，再持续 4s 仍无输出才报 `cast_decode_stalled`（会话级错误，手动重试）。
+
+### 画质档位与 HEVC
+
+顶栏画质三档（`set_profile`，经 control 流双向同步 `settings` 与 `config`）：
+
+| 档位 | 参数（原生/FFmpeg） | 编码族 |
+| --- | --- | --- |
+| `saver`（省流） | 30fps、3M、最大边 1280 | 默认 H.264 |
+| `balanced`（均衡，默认） | 60fps、6M、最大边 1920 | H.264 |
+| `sharp`（高清） | 60fps、10M、最大边 2560 | UI 先用 `VideoDecoder.isConfigSupported` 探测 HEVC，支持则 `codec:'hevc'`，否则自动回落 `codec:'h264'` |
+
+H.264 编码串为 `avc1.PPCCLL`，HEVC 为 `hev1.<profile>.6.<tier><level_idc 十进制>.B0`（如 `hev1.1.6.L120.B0`）；
+WebCodecs 统一 `hardwareAcceleration:'prefer-hardware'` 解码 Annex B 流（关键帧自带参数集）。owner 若显式设置
+`CUA_CAST_ENCODER` 则锁定编码器，档位切换不覆盖它。显式设置的 `CUA_CAST_FPS` / `CUA_CAST_BITRATE` /
+`CUA_CAST_MAX_DIMENSION` 也优先于档位预设。
+
+### 采集后端与防休眠
+
+- **macOS 原生（默认优先）**：`bin/cua_sck`（ScreenCaptureKit + VideoToolbox，支持 `--codec h264|hevc`）直接输出
+  逐帧 Annex B 记录（`[u8 type][u32 len][payload]`：type 3 显示器快照、type 1 CONFIG、type 2 FRAME），无 FFmpeg
+  管道拷贝与 SPS 二次切分；画面静止时 `.idle` 每 500ms 最多补一张保活帧。启动阶段通过 type 3 上报物理显示器快照，
+  **`cua_cast` 在采集运行期间绝不另起 `cua_sck --list-displays` 进程调 `getShareableContent`**（实测并发同名
+  短生命周期 helper 会让 replayd 掐断正在跑的 SCStream）。
+- **FFmpeg 回退**：macOS `avfoundation + h264_videotoolbox` / `hevc_videotoolbox`；Windows `ddagrab + h264_mf`（或
+  `hevc_mf`，`output_idx` 支持多屏），失败自动回退一次 `gdigrab`；Linux 支持 `pipewire`（Wayland，需 ffmpeg
+  编译带 libpipewire）与 `x11grab`（X11，`DISPLAY`），默认软编 `libx264`/`libx265` 超低延迟参数（也可用
+  `CUA_CAST_ENCODER` 指定硬编）。FFmpeg 路径 HEVC 由 Go 侧 SPS 解析器计算编码尺寸与 codec 串，无 AUD 时按
+  first-slice 切分 access unit。FFmpeg 需宿主 PATH 中有 `ffmpeg`（或用 `CUA_FFMPEG_PATH` 指定）。
+- **防休眠**：有 ≥1 个视频订阅者期间 `cua_cast` 保持屏幕唤醒（macOS 先 `caffeinate -u` 唤醒暗屏再常驻
+  `caffeinate -dims`；Windows 锁定线程调 `SetThreadExecutionState`），最后一个订阅者断开时释放。
+
+### control 流协议与输入路径
+
+包头与 `view` 相同 `[u8 kind][u32 payloadLen BE][u64 seq BE][payload]`：
+
+- kind 2 CONTROL（双向 UTF-8 JSON）：上行 `hello{session}`、`set_profile{profile,codec}`、`set_display{display_id,display_index}`、
+  `request_idr`、`get_displays{id}`；下行 `settings`、`displays`、`input_ack`、`error`。
+- kind 3 INPUT（页面→设备 JSON）：`action` 为 `move`/`click`/`double_click`/`drag`/`scroll`/`type_text`/`press_key`/`hotkey`，
+  以及原生直投专用 `mouse_down`/`mouse_up`/`key_down`/`key_up`（带 `code` 浏览器物理键位、`key`、`repeat`）/`release_input`。
+  带 `id` 与可选 `capture_id`（采集代次，切档/切屏后递增；不匹配则拒收防误点）。设备回 `input_ack{id, ok, duration_ms}`。
+
+**人工输入不再逐次走页面 `execCall`**：设备端 `cua_cast` 维护一个常驻输入合并队列（move 只留最新、scroll 累加并
+结转像素余数，48px 一齿格；上限 64 优先丢最老连续事件），串行经一条**本地常驻 MCP stdio 连接**调用 CuaDriver。
+连接目标优先读 `cua` 启动器写出的发现文件（`os.UserCacheDir()/aic-cua/daemon.json`，含 daemon socket 与 driver 路径），
+启动官方 `<driver> mcp --embedded --socket <sock>` 连接**同一个 daemon**（共享 TCC 权限身份与 daemon 状态）；发现文件不存在时
+回退启动同目录 `bin/cua` 启动器。进程异常退出丢弃旧连接，下次显式输入重建，**绝不自动重放已发出的动作**。
+
+> **跨连接 session 铁律**：CuaDriver 的命名 `session` 严格绑定创建它的那条 MCP 连接租约（传给另一条连接会报
+> `session '...' is live on another connection`）。UI 的 `sessionId` 只用于 pod 的 `cua` MCP 连接（`this._call`）；
+> `cua_cast` 桥接连接上的前台桌面输入**一律不传 `session` 参数**。同理 `agent_display` 虚拟屏归创建它的 session
+> 租约所有，虚拟屏列表由 UI 在 pod 的 `cua` 连接上调用 `agent_display list` 后与物理屏合并，不由 `cua_cast` 代查。
+
+- 动作参数严格匹配 CuaDriver 0.76.3：`target:{kind:"desktop", display_id:"primary"}`（不与 `scope` 同传），
+  坐标动作 `delivery_mode:"foreground"` + `post_action_wait:"none"`。
+- **错误隔离**：输入失败只回 `input_ack{ok:false}` / `scope:"input"` 提示条并记录输入 RTT，**绝不暂停控制模式、
+  不清空队列、不断开视频流**。已移除同帧一次点击后 `coordinateFrameConsumed` 的限制，同一画面帧内可连续点击/双击。
+- **多显示器与虚拟屏**：顶栏显示器下拉列出物理屏（名称取 `NSScreen.localizedName`，如 `MateView`）与
+  `agent_display` 虚拟屏（`listDisplays` 按 `display_id` 就地标记 `virtual:true`，已删除的虚拟屏不会因 SCK 启动快照缓存而残留）。
+  下拉右侧「+」角标显示器按钮为**显式添加虚拟屏**、垃圾桶按钮为**删除当前选中的虚拟屏**（先切回 `primary` 再 `agent_display remove`，
+  不自动创建虚拟屏）。
+- **原生 CGEvent 直投（macOS 默认，TailRemote 同原理）**：darwin 且 `cgo` 构建下 `cua_cast` 进程内直接 `CGEventPost(kCGHIDEventTap)`
+  注入系统 HID 事件（`input_native_darwin.go` + `native_input_darwin.c`，Makefile 对 darwin 原生/交叉构建显式设 `CGO_ENABLED=1`），
+  零 MCP 调用、零窗口置顶恢复、**主屏与非主屏（MateView / 虚拟屏）全部支持鼠标坐标点击/按住拖动/像素滚轮与键盘**；C 侧自动维护
+  0.48s 连击 `clickState`、按住按钮 Dragged 类型、左右侧修饰键 `flagsChanged`、物理 `code`→`CGKeyCode` 映射，中文/IME/剪贴板文本走
+  `CGEventKeyboardSetUnicodeString`；切屏、控制连接断开、画布失焦/模式切换均发 `release_input` / `releaseAll` 防卡键。
+  `settings.native_input=true` 下发给 UI：原生模式下直接发送 `mouse_down/up`、物理 `key_down/up` 与文本，底部文本输入条**默认收起**
+  （顶栏键盘图标展开剪贴板/常用键工具）。仅当非 macOS、无 cgo 或设 `CUA_CAST_NATIVE_INPUT=0` 时回退 CuaDriver MCP 路径（此时保留
+  `display_id='primary'` 限制与非主屏保护）。测试二进制（`.test`）默认禁用原生输入，`go test` 绝不会向桌面注入真实事件。
+- **人工交互细节**：支持未按键 hover（25ms 节流）、触控板像素级滚轮（`delta_x`/`delta_y`，服务端余数结转）、
+  canvas 本地即时指针环反馈；IME 中文输入与快捷键保留。
+- **剪贴板与诊断**：控制栏提供「本地剪贴板→设备」（`clipboard_write`）与「取回设备剪贴板」（`clipboard_read`，填入
+  输入框并尝试写本地剪贴板）。顶栏听诊器按钮复制脱敏诊断文本（平台、权限、档位/codec/显示器、收/解/跳帧与关键帧请求计数、
+  输入 RTT、最近错误与排障建议；长 token/编码串自动脱敏）。
+
+常用 `cua_cast` 配置（配在 `commands config cua_cast` 下）：
 
 ```sh
-commands config cua_cast CUA_FFMPEG_PATH=/absolute/path/to/ffmpeg
+commands config cua_cast CUA_CAST_PROFILE=balanced        # saver | balanced | sharp
+commands config cua_cast CUA_CAST_CODEC=h264              # 初始编码族 h264 | hevc
 commands config cua_cast CUA_CAST_FPS=60
 commands config cua_cast CUA_CAST_BITRATE=8M
 commands config cua_cast CUA_CAST_MAX_DIMENSION=1920
-commands config cua_cast CUA_CAST_ENCODER=h264_nvenc
+commands config cua_cast CUA_CAST_ENCODER=h264_nvenc      # 锁定具体编码器（Windows NVIDIA 超低延迟）
+commands config cua_cast CUA_CAST_NATIVE=0                # 关闭 macOS 原生采集、强制 FFmpeg
+commands config cua_cast CUA_CAST_KEEP_AWAKE=0            # 关闭观看期间防休眠
+commands config cua_cast CUA_CAST_NATIVE_INPUT=0           # 关闭 macOS 原生 CGEvent 直投，回退 CuaDriver MCP 输入
+commands config cua_cast CUA_LINUX_INPUT_FORMAT=x11grab   # Linux 指定 x11grab / pipewire
 ```
 
-NVIDIA Windows 设备可设置 `CUA_CAST_ENCODER=h264_nvenc`，自动启用超低延迟参数。测试期要求 FFmpeg 在 PATH 中，不随包捆绑。
+本地 MCP 桥接相关环境（一般自动发现，无需配置）：`CUA_DAEMON_DISCOVERY`（发现文件路径覆盖）、`CUA_DAEMON_SOCKET`
+（直接指定 daemon socket/named pipe，配合 `AIC_CUA_DRIVER_PATH`）、`CUA_LAUNCHER_PATH`（回退 `cua` 启动器路径）。
 
-流协议 `cua/stream-v1` 使用 `[u8 kind][u32 payloadLen][u64 seq][payload]` 二进制包头；
-FRAME 携带 IDR 标记、编码尺寸、时间戳和 Annex B access unit，CONTROL 携带编码参数
-（含原始桌面尺寸）及会话错误。浏览器用 WebCodecs 以 `prefer-hardware` 解码到 canvas，
-首个 IDR 后显式 flush 保证首帧交付；硬解已用同一份 Annex B 码流验证首帧与连续 60 帧，
-页面确认画完或丢弃的帧；
-发送端不按 ACK 排队等待，慢订阅者跳到下一个 IDR，不积累 GOP 延迟。传输断开同样直接暴露错误，只有手动重试
-才重新开流。
-
-点击、拖动、滚轮、文字与快捷键仍走 `cua` MCP，直接绑定当前视频帧的本地 frameId/epoch；
-坐标输入显式使用 `delivery_mode:"foreground"`（用户主动控制即同意交出真实指针），
-不使用截图或 `capture_id`；单击与滚轮立即发送，不增加双击识别或滚动批处理等待。后续视频帧不会让已经排队的输入过期，但设备切换、目标 epoch
-变化与旧观察显式重放仍会拒绝。页面或平台窗口隐藏时关闭流，恢复可见后重连。工具栏显示
-实际解码并绘制的帧率。
-
-`cua_cast` 使用独立命令授权与免沙箱配置。macOS 屏幕录制按 responsible process 归属：
-终端/exec 中的 FFmpeg 通常继承终端（如 WezTerm）的既有授权，不会单独弹窗或新增
-权限条目；Desktop 发行中则归属其宿主应用。只有宿主尚无屏幕录制权限时才需要授权，
-CuaDriver.app 的独立条目不决定这个权限。设备 owner 执行：
-
-```sh
-commands config cua_cast --no-sandbox
-```
-
-设备所有者可用 `commands config cua` 调整 **CuaDriver 启动器**的环境（`AIC_CUA_DRIVER_PATH`、
-`AIC_CUA_BUNDLE_DIR` 等）；FFmpeg 与编码相关的 `CUA_FFMPEG_PATH`、`CUA_CAST_*` 属于 `cua_cast`，
-必须配到 `commands config cua_cast`（配到 `cua` 不生效）。技能包不维护本地安装状态。
+`cua_cast` 使用独立命令授权与免沙箱配置（`view` 与 `control` 都属于 `cua_cast` 别名，共用 `grant cmd cua_cast`
+与 `commands config cua_cast --no-sandbox`）。macOS 屏幕录制归 responsible process（Desktop 宿主应用）；
+`cua` 启动器参数用 `commands config cua` 调整（`AIC_CUA_DRIVER_PATH`、`AIC_CUA_BUNDLE_DIR` 等），不要与
+`cua_cast` 的 `CUA_FFMPEG_PATH` / `CUA_CAST_*` 混配。技能包不维护本地安装状态。
 
 官方说明：https://cua.ai/docs/cua-driver

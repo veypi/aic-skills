@@ -12,7 +12,7 @@
   button, input, select, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; }
   button:disabled { opacity: .4; cursor: default; }
-  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  button:focus, input:focus, select:focus, textarea:focus { outline: none; }
   header { grid-area: header; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px; border-bottom: 1px solid var(--border-color); }
   .icon-button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-color-secondary); font-size: 13px; }
   .icon-button:hover:not(:disabled), .text-button:hover:not(:disabled) { background: color-mix(in srgb, var(--text-color) 7%, transparent); color: var(--text-color); }
@@ -30,6 +30,12 @@
   .mode-switch button.active { background: var(--bg-color); color: var(--text-color); box-shadow: var(--shadow-sm); }
   .mode-switch button.control.active { color: var(--color-primary); }
   .scale-select { max-width: 112px; height: 28px; padding: 0 4px; border: 0; border-radius: 5px; background: var(--bg-color); font-size: 12px; }
+  .profile-select, .display-select { max-width: 130px; height: 28px; padding: 0 4px; border: 0; border-radius: 5px; background: var(--bg-color); font-size: 12px; }
+  .display-select { max-width: 210px; }
+  .virtual-add { position: relative; }
+  .virtual-add::after { content: '+'; position: absolute; right: 2px; bottom: 0; font-size: 10px; font-weight: 700; line-height: 1; color: var(--color-primary); }
+  .overlay-hints { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; flex-direction: column; pointer-events: none; }
+  .hint-bar { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 10px; color: var(--color-warning, #c58a1c); font-size: 11px; overflow-wrap: anywhere; background: color-mix(in srgb, var(--bg-color) 88%, transparent); backdrop-filter: blur(6px); }
   .text-button { flex-shrink: 0; padding: 3px 7px; border: 1px solid var(--border-color); border-radius: 5px; background: transparent; font-size: 12px; }
   .screen-scroll { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; background: color-mix(in srgb, var(--text-color) 4%, var(--bg-color)); }
   .screen-scroll.fit canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
@@ -45,7 +51,8 @@
   .input-tools input { flex: 1; box-sizing: border-box; min-width: 120px; height: 32px; padding: 0 9px; border: 1px solid var(--border-color); border-radius: 6px; background: transparent; font-size: 12px; }
   .input-tools select { max-width: 132px; height: 32px; padding: 0 5px; border: 1px solid var(--border-color); border-radius: 5px; background: var(--bg-color); font-size: 12px; }
   .send-button { height: 32px; padding: 0 11px; border: 0; border-radius: 6px; background: var(--color-primary); color: var(--color-primary-text); font-size: 12px; }
-  .control-note { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--border-color); color: var(--text-color-secondary); font-size: 11px; line-height: 1.5; }
+  .control-note { display: flex; align-items: center; gap: 8px; min-height: 29px; padding: 6px 10px; border-top: 1px solid var(--border-color); color: var(--text-color-secondary); font-size: 11px; line-height: 1.5; white-space: nowrap; overflow: hidden; }
+  .control-note span { overflow: hidden; text-overflow: ellipsis; }
   .permissions { position: absolute; z-index: 4; top: 8px; right: 8px; width: min(510px, calc(100% - 16px)); box-sizing: border-box; max-height: calc(100% - 16px); overflow: auto; padding: 16px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-color); box-shadow: var(--shadow-lg); font-size: 12px; }
   .permissions-heading { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
   .permissions-heading strong { flex: 1; font-size: 13px; }
@@ -74,7 +81,17 @@
       <span class="stream-error" v-if="errorText()" role="alert" :title="errorText()"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>{{errorText()}}</span></span>
     </div>
     <div class="toolbar-actions">
+        <span class="fps-meter" v-if="sessionState.control && sessionState.inputMs" :title="$t('cua.input_latency')">{{inputMsText()}}</span>
         <span class="fps-meter" v-if="hasFrame" :title="$t('cua.frame_rate')" :aria-label="$t('cua.frame_rate')">{{fpsText()}}</span>
+        <select class="profile-select" v:value="selectedProfile" @change="changeProfile" @wheel.stop.prevent :disabled="!connected()" :title="$t('cua.profile')" :aria-label="$t('cua.profile')">
+          <option value="saver">{{$t('cua.profile_saver')}}</option><option value="balanced">{{$t('cua.profile_balanced')}}</option><option value="sharp">{{$t('cua.profile_sharp')}}</option>
+        </select>
+        <select class="display-select" v:value="selectedDisplayKey" @change="changeDisplay" @wheel.stop.prevent :disabled="!connected() || !displayOptions.length" :title="$t('cua.display')" :aria-label="$t('cua.display')">
+          <option v-for="opt in displayOptions" :value="opt.key">{{opt.label}}</option>
+        </select>
+        <button class="icon-button virtual-add" @click="createVirtualDisplay" :disabled="!connected() || sessionState.phase === 'error'" :title="$t('cua.create_virtual_display')" :aria-label="$t('cua.create_virtual_display')"><i class="fa-solid fa-display" aria-hidden="true"></i></button>
+        <button class="icon-button" @click="removeVirtualDisplay" :disabled="!canRemoveVirtual()" :title="$t('cua.remove_virtual_display')" :aria-label="$t('cua.remove_virtual_display')"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+        <button class="icon-button" @click="copyDiagnostics" :title="$t('cua.copy_diagnostics')" :aria-label="$t('cua.copy_diagnostics')"><i :class="copiedDiagnostics ? 'fa-solid fa-check' : 'fa-solid fa-stethoscope'" aria-hidden="true"></i></button>
         <button class="icon-button" @click="refreshFrame" :disabled="!connected() || sessionState.acting"
           :title="$t('cua.refresh_frame')" :aria-label="$t('cua.refresh_frame')"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
         <div class="mode-switch" :aria-label="$t('cua.mode')">
@@ -82,6 +99,8 @@
           <button class="control" :class="{active: sessionState.control}" @click="setControl(true)" :disabled="!connected() || !hasFrame || sessionState.phase === 'error'"
             :aria-pressed="sessionState.control">{{$t('cua.control')}}</button>
         </div>
+        <button class="icon-button" v-if="sessionState.control" :class="{active: inputToolsOpen}" @click="inputToolsOpen = !inputToolsOpen"
+          :title="$t('cua.input_tools')" :aria-label="$t('cua.input_tools')" :aria-pressed="inputToolsOpen"><i class="fa-solid fa-keyboard" aria-hidden="true"></i></button>
         <select class="scale-select" v:value="scale" :aria-label="$t('cua.scale')"><option value="fit">{{$t('cua.fit')}}</option><option value="native">100%</option></select>
         <button class="icon-button" @click="toggleFullscreen" :title="fullscreen ? $t('cua.exit_fullscreen') : $t('cua.fullscreen')"
           :aria-label="fullscreen ? $t('cua.exit_fullscreen') : $t('cua.fullscreen')"><i :class="fullscreen ? 'fa-solid fa-compress' : 'fa-solid fa-expand'" aria-hidden="true"></i></button>
@@ -95,9 +114,15 @@
         <i class="fa-solid fa-desktop" aria-hidden="true"></i><p>{{emptyText()}}</p>
         <button class="text-button" v-if="selectedHostId && !sessionState.busy" @click="retry">{{$t('cua.retry')}}</button>
       </div>
+      <div class="overlay-hints">
+        <div class="hint-bar" v-if="hintBanner()"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>{{hintBanner()}}</span></div>
+        <div class="hint-bar" v-if="!sessionState.nativeInput && sessionState.displayId && sessionState.displayId !== 'primary'"><i class="fa-solid fa-eye" aria-hidden="true"></i><span>{{$t('cua.non_primary_note')}}</span></div>
+      </div>
     </div>
-    <form class="input-tools" v-if="sessionState.control" @submit.prevent="sendText">
+    <form class="input-tools" v-if="inputToolsOpen && sessionState.control" @submit.prevent="sendText">
       <input v:value="inputText" :disabled="!canInput()" :placeholder="$t('cua.input_placeholder')" :aria-label="$t('cua.input_text')" autocomplete="off" spellcheck="false">
+      <button class="text-button" type="button" @click="pushClipboardToDevice" :disabled="!canInput()" :title="$t('cua.send_clipboard')">{{$t('cua.send_clipboard')}}</button>
+      <button class="text-button" type="button" @click="pullClipboardFromDevice" :disabled="!canInput()" :title="$t('cua.fetch_clipboard')">{{$t('cua.fetch_clipboard')}}</button>
       <button class="send-button" type="submit" :disabled="!canInput() || !inputText.length">{{$t('cua.send')}}</button>
       <select v:value="selectedKey" @change="sendKey" :disabled="!canInput()" :aria-label="$t('cua.common_keys')">
         <option value="" disabled>{{$t('cua.common_keys')}}</option><option value="Enter">Enter</option><option value="Escape">Escape</option><option value="Tab">Tab</option><option value="Backspace">Backspace</option><option value="Delete">Delete</option><option value="ArrowUp">↑</option><option value="ArrowDown">↓</option><option value="ArrowLeft">←</option><option value="ArrowRight">→</option><option value="selectAll">{{$t('cua.select_all')}}</option><option value="copy">{{$t('cua.copy')}}</option><option value="paste">{{$t('cua.paste')}}</option><option value="undo">{{$t('cua.undo')}}</option>
@@ -118,23 +143,34 @@
 
   selectedHostId = ''
   selectedHost = null
-  sessionState = {connected: false, hostId: '', phase: 'idle', target: null, control: false, busy: false, capturing: false, acting: false, error: '', errorCode: '', permissions: null, epoch: 0, fps: 0, streamState: 'idle', streamError: '', streamErrorCode: ''}
+  sessionState = {connected: false, hostId: '', phase: 'idle', target: null, control: false, busy: false, capturing: false, acting: false, error: '', errorCode: '', permissions: null, epoch: 0, fps: 0, streamState: 'idle', streamError: '', streamErrorCode: '', controlStream: 'idle', profile: 'balanced', displayId: 'primary', nativeInput: false, codecFamily: 'h264', inputMs: 0, hint: '', hintCode: ''}
   hasFrame = false
+  inputToolsOpen = false
   scale = 'fit'
   fullscreen = false
   permissionsOpen = false
   checkingPermissions = false
   inputText = ''
   selectedKey = ''
+  selectedProfile = 'balanced'
+  selectedDisplayKey = 'primary'
+  displayOptions = []
+  hintMessage = ''
+  copiedDiagnostics = false
   uiError = null
 
   let session, viewer, pendingConnection = null, disposed = false, visible = false, mounted = false, deviceRevision = 0
-  let viewVisible = true, viewBox = null, visibilityObserver = null
+  let viewVisible = true, viewBox = null, visibilityObserver = null, hintTimer = null, displayRefreshSeq = 0
   const errorMessage = error => error?.message || (typeof error === 'string' ? error : '')
   // reportError 保留错误的 code：技能自己的固定错误走本地化文案，上游/设备
   // 的动态诊断保留原文。
   const reportError = error => {
     if (disposed) return
+    if (error?.inputScope) {
+      uiError = null
+      showHint(localizeError(error.code, error.message) || error.message)
+      return
+    }
     uiError = error
       ? {code: error.code || '', message: errorMessage(error) || $t('cua.unknown_error')}
       : null
@@ -175,6 +211,11 @@
       case 'control_disabled': return $t('cua.error_control_disabled')
       case 'stale_capture': return $t('cua.error_stale_capture')
       case 'input_queue_full': return $t('cua.error_input_queue_full')
+      case 'input_stream_unavailable': return $t('cua.error_input_stream_unavailable')
+      case 'non_primary_view_only': return $t('cua.error_non_primary_view_only')
+      case 'input_timeout': return $t('cua.error_input_timeout')
+      case 'input_congested': return $t('cua.error_input_congested')
+      case 'cast_decode_stalled': return $t('cua.error_cast_decode_stalled')
       case 'disconnected': return $t('cua.error_disconnected')
       case 'closed': return $t('cua.error_closed')
       default: return ''
@@ -192,6 +233,8 @@
     }
     return ''
   }
+  inputMsText = () => `${Number(sessionState.inputMs) || 0} ms`
+  hintBanner = () => hintMessage || sessionState.hint || ''
   fpsText = () => {
     const fps = Number(sessionState.fps) || 0
     if (!fps) return '— fps'
@@ -210,9 +253,122 @@
     if (value.content) return value.content.filter(item => item.type === 'text').map(item => item.text).join('\n') || JSON.stringify(value, null, 2)
     return typeof value === 'string' ? value : JSON.stringify(value, null, 2)
   }
-  canInput = () => sessionState.control && hasFrame && connected() && !sessionState.acting && !sessionState.capturing
+  canInput = () => sessionState.control && hasFrame && connected() && !sessionState.capturing
+  showHint = message => {
+    if (hintTimer) { $scope.clearTimeout(hintTimer); hintTimer = null }
+    hintMessage = String(message || '')
+    if (hintMessage) hintTimer = $scope.setTimeout(() => { hintTimer = null; if (!disposed) hintMessage = '' }, 4000)
+  }
+  rebuildDisplayOptions = displays => {
+    const opts = []
+    const seen = new Set()
+    const addOpt = (displayId, label, index, isPrimary, isVirtual = false) => {
+      const key = isPrimary ? 'primary' : String(displayId)
+      if (seen.has(key)) return
+      seen.add(key)
+      opts.push({key, displayId: isPrimary ? 'primary' : String(displayId), index, label, virtual: isVirtual})
+    }
+    for (const item of (displays || [])) {
+      if (item.display_id === 'primary' || item.primary) {
+        addOpt('primary', `${$t('cua.primary_display')} (${item.width}×${item.height})`, item.index ?? 0, true)
+      }
+    }
+    if (!seen.has('primary')) addOpt('primary', $t('cua.primary_display'), 0, true)
+    for (const item of (displays || [])) {
+      if (item.display_id === 'primary' || item.primary) continue
+      if (item.virtual) {
+        addOpt(item.display_id, `${$t('cua.virtual_tag')} · ${item.name || 'Agent'} (#${item.display_id}) (${item.width}×${item.height})`, item.index, false, true)
+      } else {
+        addOpt(item.display_id, `${item.name || $t('cua.external_display')} (${item.width}×${item.height})`, item.index, false, false)
+      }
+    }
+    displayOptions = opts
+    if (!opts.some(opt => opt.key === selectedDisplayKey)) selectedDisplayKey = 'primary'
+  }
+  canRemoveVirtual = () => {
+    if (!connected() || sessionState.phase === 'error') return false
+    return !!displayOptions.find(opt => opt.key === selectedDisplayKey && opt.virtual)
+  }
+  refreshDisplays = () => {
+    if (!session || !connected()) { displayRefreshSeq++; rebuildDisplayOptions([]); return Promise.resolve() }
+    const seq = ++displayRefreshSeq
+    return session.listDisplays().then(list => {
+      if (seq === displayRefreshSeq && !disposed) rebuildDisplayOptions(list)
+    }).catch(() => {})
+  }
+  changeProfile = (ev) => { ev?.target?.blur?.(); run(() => session?.setProfile(selectedProfile)) }
+  changeDisplay = (ev) => { ev?.target?.blur?.(); return run(async () => {
+    const opt = displayOptions.find(item => item.key === selectedDisplayKey)
+    if (!opt || !session) return
+    session.selectDisplay(opt.displayId, opt.index)
+  }) }
+  createVirtualDisplay = () => run(async () => {
+    if (!session || !connected()) return
+    const created = await session.createAgentDisplay({width: 1920, height: 1080})
+    await refreshDisplays()
+    const createdId = created?.display_id
+    if (createdId !== undefined && createdId !== null) {
+      const key = String(createdId)
+      if (displayOptions.some(opt => opt.key === key)) {
+        selectedDisplayKey = key
+        session.selectDisplay(createdId)
+      }
+    }
+  })
+  removeVirtualDisplay = () => run(async () => {
+    if (!session || !canRemoveVirtual()) return
+    const opt = displayOptions.find(item => item.key === selectedDisplayKey)
+    if (!opt?.virtual) return
+    // 先切回主屏再拆除虚拟屏，避免 cua_cast 正在采集的显示器被销毁。
+    session.selectDisplay('primary', 0)
+    selectedDisplayKey = 'primary'
+    await session.removeAgentDisplay(opt.displayId)
+    await refreshDisplays()
+  })
+  pushClipboardToDevice = () => run(async () => {
+    if (!canInput() || !session) return
+    const text = await navigator.clipboard.readText()
+    if (!text) { showHint($t('cua.clipboard_empty')); return }
+    await session.clipboardWrite(text)
+    showHint($t('cua.clipboard_sent'))
+  })
+  pullClipboardFromDevice = () => run(async () => {
+    if (!canInput() || !session) return
+    const text = await session.clipboardRead()
+    if (text) {
+      inputText = text
+      try { await navigator.clipboard.writeText(text) } catch {}
+    }
+    showHint($t('cua.clipboard_fetched'))
+  })
+  diagnosticReport = () => {
+    const stats = session?.castStats?.() || {}
+    const redact = text => String(text || '').replace(/(?:token|ticket|auth)[=:]\S+/gi, '$1=<redacted>').replace(/[A-Za-z0-9+/=_-]{80,}/g, '[encoded omitted]')
+    const lines = [
+      '# CUA diagnostics',
+      `- platform: ${navigator.userAgent || ''} / device OS: ${platform() || 'unknown'}`,
+      `- state: phase=${sessionState.phase}, stream=${sessionState.streamState}, control=${sessionState.control}`,
+      `- video: codec=${stats.codec || sessionState.codecFamily || ''}, profile=${sessionState.profile}, display=${sessionState.displayId}, fps=${sessionState.fps}`,
+      `- stats: streamRunning=${stats.streamRunning}, received=${stats.received || 0}, submitted=${stats.submitted || 0}, decoded=${stats.decoded || 0}, skipped=${stats.skipped || 0}, keyframeRequests=${stats.keyframeRequests || 0}, decodeQueue=${stats.decodeQueueSize || 0}`,
+      `- input: rtt=${sessionState.inputMs || 0}ms, controlStreamOpen=${!!stats.controlOpen}`,
+      `- permissions: ${permissionReport() ? redact(permissionReport().slice(0, 600)) : 'unknown'}`,
+      `- error: ${redact(errorText()) || 'none'}`,
+      `- hint: ${redact(hintBanner()) || 'none'}`,
+      '',
+      'Suggested checks: 1) check_permissions & Screen Recording/Accessibility grants for the host app; ' +
+        '2) commands config cua_cast --no-sandbox and commands config cua --no-sandbox; ' +
+        '3) if HEVC decode fails, switch profile to balanced/saver (H.264); 4) non-primary displays support direct pointer input in native CGEvent mode (macOS).',
+    ]
+    return lines.join('\n')
+  }
+  copyDiagnostics = () => run(async () => {
+    await navigator.clipboard.writeText(diagnosticReport())
+    copiedDiagnostics = true
+    $scope.setTimeout(() => { if (!disposed) copiedDiagnostics = false }, 2000)
+  })
   resetDevice = () => {
     pendingConnection = null
+    displayRefreshSeq++
     uiError = null
     deviceRevision++
     selectedHost = null
@@ -234,12 +390,16 @@
       viewer.setPlatform(platform())
       viewer.setControl(false)
       await session.connect(detail.hostId, {connection: detail.connection})
+      refreshDisplays()
       if (permissionsOpen) await refreshPermissions()
     })
   }
 
   $watch(() => selectedHostId, (id, previous) => {
     if (id !== previous) resetDevice()
+  })
+  $watch(() => sessionState.controlStream, (state, previous) => {
+    if (state === 'open' && previous !== 'open' && connected()) refreshDisplays()
   })
   refreshFrame = () => run(() => session?.capture())
   setControl = enabled => {
@@ -290,14 +450,27 @@
     mounted = true
     viewer = new CuaViewer($refs.canvas, $refs.keyboard, {
       action: (name, args, frame) => session.action(name, args, {frameId: frame.frameId, epoch: frame.epoch}),
-      gesture: () => {}, error: reportError,
+      gesture: () => {},
+      error: error => {
+        // 非主屏禁点已有常驻提示说明，不逐次弹瞬时 hint。
+        if (error?.code === 'non_primary_view_only') return
+        if (error?.inputScope || ['stale_capture', 'control_disabled'].includes(error?.code)) {
+          showHint(localizeError(error.code, error.message) || error.message)
+          return
+        }
+        reportError(error)
+      },
     })
     session = new CuaSession({hosts: $hosts,
       changed: state => {
         if (disposed) return
         if (state.epoch !== sessionState.epoch) clearView()
         sessionState = {...state}
+        if (state.profile) selectedProfile = state.profile
+        if (state.displayId) selectedDisplayKey = state.displayId === 'primary' ? 'primary' : String(state.displayId)
         viewer.setControl(state.control)
+        viewer.setNativeInput(!!state.nativeInput)
+        if (!state.control) inputToolsOpen = false
       },
       frame: frame => {
         const currentViewer = viewer

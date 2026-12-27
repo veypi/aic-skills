@@ -16,9 +16,11 @@ type accessUnit struct {
 // a VCL NAL is also accepted as a boundary so a stream missing an occasional AUD
 // can recover without merging two keyframes.
 type annexBDecoder struct {
+	hevc     bool
 	buf      []byte
 	current  []byte
 	hasVCL   bool
+	hasAUD   bool
 	idr      bool
 	sps      []byte
 	metadata []byte
@@ -81,7 +83,7 @@ func (d *annexBDecoder) Flush(emit func(accessUnit) error) error {
 	}
 	d.current = nil
 	d.metadata = nil
-	d.hasVCL, d.idr = false, false
+	d.hasVCL, d.hasAUD, d.idr = false, false, false
 	d.sps = nil
 	return nil
 }
@@ -90,41 +92,64 @@ func (d *annexBDecoder) consume(nal []byte, emit func(accessUnit) error) error {
 	if len(nal) == 0 {
 		return nil
 	}
-	nalType := nal[0] & 31
-	if nalType == 9 {
+	typ := 0
+	if d.hevc {
+		typ = int((nal[0] >> 1) & 0x3f)
+	} else {
+		typ = int(nal[0] & 31)
+	}
+	audType, spsType := 9, 7
+	if d.hevc {
+		audType, spsType = 35, 33
+	}
+	isVCL, isIDR, firstSlice := classifySliceNAL(nal, typ, d.hevc)
+	if typ == audType {
 		if d.hasVCL {
 			au := d.takeAU()
 			if err := emit(au); err != nil {
 				return err
 			}
 		} else {
-			// Do not manufacture a metadata-only access unit. Keep leading SPS/PPS
-			// so a stream whose first AUD follows extradata still decodes.
 			d.metadata = append(d.metadata, d.current...)
 			d.current = nil
 		}
+		d.hasAUD = true
 		d.appendNAL(nal)
 		return nil
 	}
-	if nalType == 5 && d.hasVCL && !d.idr {
-		// Defensive recovery for malformed streams: two VCL groups with the second
-		// starting at an IDR are unambiguously separate access units.
+	// 无 AUD 的流（典型 HEVC 硬编输出）按 first_slice_segment_in_pic_flag 切分；
+	// 同时保留无 AUD 时新 IDR 的防御性切分。
+	if d.hasVCL && ((isVCL && firstSlice && !d.hasAUD) || (isIDR && !d.idr)) {
 		au := d.takeAU()
 		if err := emit(au); err != nil {
 			return err
 		}
 	}
-	if nalType >= 1 && nalType <= 5 {
+	if isVCL {
 		d.hasVCL = true
 	}
-	if nalType == 5 {
+	if isIDR {
 		d.idr = true
 	}
-	if nalType == 7 {
+	if typ == spsType {
 		d.sps = append([]byte(nil), nal...)
 	}
 	d.appendNAL(nal)
 	return nil
+}
+
+func classifySliceNAL(nal []byte, typ int, hevc bool) (isVCL, isIDR, firstSlice bool) {
+	if hevc {
+		isVCL = typ >= 0 && typ <= 31
+		isIDR = typ == 19 || typ == 20
+		firstSlice = isVCL && len(nal) > 2 && nal[2]&0x80 != 0
+		return
+	}
+	isVCL = typ >= 1 && typ <= 5
+	isIDR = typ == 5
+	// H264 slice header 首字段 first_mb_in_slice 为 ue(v)，首宏块 0 编码为首位 '1'。
+	firstSlice = isVCL && len(nal) > 1 && nal[1]&0x80 != 0
+	return
 }
 
 func (d *annexBDecoder) appendNAL(nal []byte) {
@@ -136,7 +161,7 @@ func (d *annexBDecoder) takeAU() accessUnit {
 	au := accessUnit{data: d.current, idr: d.idr, sps: d.sps}
 	d.current = append([]byte(nil), d.metadata...)
 	d.metadata = nil
-	d.hasVCL, d.idr = false, false
+	d.hasVCL, d.hasAUD, d.idr = false, false, false
 	d.sps = nil
 	return au
 }

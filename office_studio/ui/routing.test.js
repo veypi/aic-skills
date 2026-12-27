@@ -119,6 +119,12 @@ for (const name of ['excel.html', 'word.html']) {
     // 生命周期：active + onChange
     assert.match(source, /<script>\s*\$scope\.addCleanup\(\$router\.onChange\(\(\) => applyRoute\(\)\)\)\s*<\/script>/)
     assert.match(source, /<script active>\s*applyRoute\(\)\s*<\/script>/)
-    assert.match(setup, /catch \(error\) \{ if \(seq === _route_seq\) _last_route = '' \}/)
+    // 大文件加载：遮罩进度反馈 + 最新请求优先队列（旧请求不得覆盖新文件）
+    assert.match(setup, /from '\.\/load_ui\.js'/)
+    assert.match(source, /class="load-mask" v-if="loading"/)
+    assert.match(setup, /createLatestRunner\(\)/)
+    assert.match(setup, /_open_runner\.run\(/)
+    assert.match(setup, /if \(res && res\.stale\) _last_route = ''/)
+    assert.match(setup, /catch \(error\) \{\s*_last_route = ''\s*\}/)
   })
 }

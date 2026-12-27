@@ -9,6 +9,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -66,6 +67,70 @@ func resolveDriver() string {
 // 与系统 CuaDriver.app 保持 standalone，不把桌面宿主身份错套到终端进程。
 func embeddedMode() bool {
 	return os.Getenv("AIC_CUA_DRIVER_PATH") == "" && bundleRoot() != ""
+}
+
+// daemonDiscovery 是写给同包 cua_cast 的本地输入派发端点记录：cua_cast 据此
+// 用官方 mcp 客户端直连同一个 daemon socket，不用每次点击都走一遍平台 exec。
+type daemonDiscovery struct {
+	PID      int    `json:"pid"`
+	Socket   string `json:"socket"`
+	Driver   string `json:"driver"`
+	Embedded bool   `json:"embedded"`
+}
+
+func daemonDiscoveryPath() string {
+	if path := os.Getenv("CUA_DAEMON_DISCOVERY"); path != "" {
+		return path
+	}
+	dir, err := os.UserCacheDir()
+	if err != nil || dir == "" {
+		dir = os.TempDir()
+	}
+	return filepath.Join(dir, "aic-cua", "daemon.json")
+}
+
+// writeDaemonDiscovery 原子写入端点并返回清理函数；清理时只删自己这一代，
+// 避免旧实例退出时误删后来启动的新实例记录。
+func writeDaemonDiscovery(socket, driver string) (func(), error) {
+	path := daemonDiscoveryPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	record := daemonDiscovery{PID: os.Getpid(), Socket: socket, Driver: driver, Embedded: true}
+	data, err := json.Marshal(record)
+	if err != nil {
+		return nil, err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".daemon-*.json")
+	if err != nil {
+		return nil, err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return nil, err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return nil, err
+	}
+	if err := tmp.Close(); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return nil, err
+	}
+	return func() {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return
+		}
+		var current daemonDiscovery
+		if json.Unmarshal(raw, &current) == nil && current.PID == record.PID {
+			_ = os.Remove(path)
+		}
+	}, nil
 }
 
 // socketPath 返回本启动器实例的私有 daemon socket（带 pid，多实例不冲突）：
@@ -168,6 +233,12 @@ func run() int {
 	if err := waitSocket(socket, 20*time.Second); err != nil {
 		fmt.Fprintf(os.Stderr, "cua-driver daemon: %v\n", err)
 		return 1
+	}
+	cleanupDiscovery, err := writeDaemonDiscovery(socket, driver)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cua: write daemon discovery: %v\n", err)
+	} else {
+		defer cleanupDiscovery()
 	}
 
 	// 2. mcp 代理：stdio 原样直通；返回前由 defer 回收 daemon 与 socket。

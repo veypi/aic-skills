@@ -9,20 +9,20 @@
 <style>
   body { height: 100%; min-height: 0; overflow: hidden; container-type: inline-size; }
   button, input { font: inherit; }
-  button:focus-visible, input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-  .ed { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+  button:focus, input:focus, select:focus, textarea:focus { outline: none; }
+  .ed { position: relative; height: 100%; min-height: 0; display: flex; flex-direction: column; }
   .topbar { flex: none; height: 46px; min-height: 46px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border-color); min-width: 0; position: relative; z-index: 10; }
   .brand { flex: none; height: 30px; display: inline-flex; align-items: center; padding: 0; border: 0; border-bottom: 1px solid transparent; background: transparent; color: var(--text-color); cursor: pointer; font-size: 12px; font-weight: var(--font-weight-medium); line-height: 1; white-space: nowrap; }
   .brand:hover { color: var(--color-primary); border-bottom-color: currentColor; }
   .doc-title { min-width: 0; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-color-secondary); font-size: 11px; }
   .grow { flex: 1; }
-  .st { max-width: 220px; overflow: hidden; text-overflow: ellipsis; color: var(--text-color-tertiary); font-size: 10px; white-space: nowrap; }
+  .st { max-width: 240px; overflow: hidden; text-overflow: ellipsis; color: var(--text-color-tertiary); font-size: 11px; white-space: nowrap; }
   .err { color: var(--color-danger); }
   .rev-label { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--text-color-tertiary); font-size: 10px; white-space: nowrap; }
   .rev-label input { accent-color: var(--color-primary); }
-  .tbtn { flex: none; min-height: 30px; display: inline-flex; align-items: center; padding: 3px 5px; border: 0; border-bottom: 1px solid transparent; border-radius: 0; background: transparent; color: var(--text-color-tertiary); cursor: pointer; font-size: 11px; white-space: nowrap; }
-  .tbtn:hover { color: var(--color-primary); border-bottom-color: currentColor; }
-  .tbtn.primary { color: var(--color-primary); border-bottom-color: var(--color-primary); }
+  .tbtn { flex: none; min-height: 30px; display: inline-flex; align-items: center; padding: 3px 10px; border: 1px solid var(--border-color); border-radius: var(--radius-md, 8px); background: transparent; color: var(--text-color-secondary); cursor: pointer; font-size: 12px; white-space: nowrap; }
+  .tbtn:hover { color: var(--color-primary); border-color: var(--color-primary); }
+  .tbtn.primary { color: var(--color-primary); border-color: var(--color-primary); }
   .more-actions { display: none; position: relative; }
   .more-actions summary { min-height: 30px; display: inline-flex; align-items: center; padding: 3px 5px; border-bottom: 1px solid transparent; color: var(--text-color-tertiary); cursor: pointer; list-style: none; font-size: 11px; }
   .more-actions summary::-webkit-details-marker { display: none; }
@@ -33,11 +33,26 @@
   .more-menu button:hover { color: var(--color-primary); }
   .main { flex: 1; min-height: 0; display: flex; position: relative; }
   .empty-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; color: var(--text-color-tertiary); font-size: var(--font-size-sm); text-align: center; pointer-events: none; z-index: 2; }
-  .load-error { position: absolute; left: 50%; top: 50%; z-index: 3; width: min(560px, calc(100% - 40px)); box-sizing: border-box; transform: translate(-50%, -50%); padding: 16px 18px; border-left: 2px solid var(--color-danger); background: var(--bg-color); box-shadow: var(--shadow-md); color: var(--color-danger); font-size: var(--font-size-sm); line-height: 1.65; overflow-wrap: anywhere; }
-  .load-error strong { display: block; margin-bottom: 5px; font-weight: var(--font-weight-medium); }
-  .doc-wrap { flex: 1; min-width: 0; overflow: auto; background: var(--bg-color-tertiary); }
-  body .doc-wrap .docx-wrapper { background: transparent; padding: 24px 16px; }
-  body .doc-wrap .docx-wrapper > section.docx { max-width: 100%; box-shadow: var(--shadow-md); }
+  .load-error { position: absolute; left: 50%; top: 50%; z-index: 5; width: min(560px, calc(100% - 40px)); box-sizing: border-box; transform: translate(-50%, -50%); padding: 18px 20px; border: 1px solid color-mix(in srgb, var(--color-danger) 40%, var(--border-color)); border-radius: var(--radius-md, 8px); background: color-mix(in srgb, var(--bg-color) 95%, transparent); box-shadow: var(--shadow-lg); color: var(--color-danger); font-size: var(--font-size-sm); line-height: 1.65; overflow-wrap: anywhere; }
+  .load-error strong { display: block; margin-bottom: 6px; font-weight: var(--font-weight-medium); }
+  .err-ops { margin-top: 12px; display: flex; gap: 10px; }
+  .load-mask { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; background: color-mix(in srgb, var(--bg-color) 78%, transparent); backdrop-filter: blur(2px); }
+  .load-card { width: min(430px, 100%); box-sizing: border-box; padding: 22px 24px; border: 1px solid var(--border-color); border-radius: var(--radius-lg, 12px); background: color-mix(in srgb, var(--bg-color) 96%, transparent); box-shadow: var(--shadow-lg); }
+  .load-head { display: flex; align-items: center; gap: 13px; }
+  .spin { flex: none; width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--color-primary) 20%, transparent); border-top-color: var(--color-primary); animation: office-spin .8s linear infinite; }
+  .load-head-txt { flex: 1; min-width: 0; }
+  .load-title { color: var(--text-color); font-size: var(--font-size-md, 14px); font-weight: var(--font-weight-medium); }
+  .load-file { margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-color-tertiary); font-size: var(--font-size-xs); }
+  .track { margin-top: 18px; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--border-color) 65%, transparent); overflow: hidden; }
+  .fill { height: 100%; border-radius: 999px; background: var(--color-primary); transition: width .2s ease; }
+  .fill.indet { width: 34%; animation: office-indet 1.2s ease-in-out infinite; }
+  .load-meta { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-color-tertiary); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; }
+  .load-slow { margin-top: 10px; color: var(--color-warning); font-size: var(--font-size-xs); line-height: 1.5; }
+  @keyframes office-spin { to { transform: rotate(360deg); } }
+  @keyframes office-indet { 0% { transform: translateX(-110%); } 100% { transform: translateX(310%); } }
+  .doc-wrap { flex: 1; min-width: 0; overflow: auto; background: transparent; }
+  body .doc-wrap .docx-wrapper { background: transparent; padding: 24px 20px 40px; box-sizing: border-box; }
+  body .doc-wrap .docx-wrapper > section.docx { max-width: none; margin-left: auto; margin-right: auto; background: #ffffff; color: #1f2329; box-shadow: 0 2px 16px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.06); }
   body .doc-wrap section.docx { hyphens: none; }
   body .doc-wrap ins { color: color-mix(in srgb, var(--color-success) 80%, var(--text-color)); text-decoration: underline; background: color-mix(in srgb, var(--color-success) 16%, transparent); }
   body .doc-wrap del { color: color-mix(in srgb, var(--color-danger) 80%, var(--text-color)); text-decoration: line-through; background: color-mix(in srgb, var(--color-danger) 14%, transparent); }
@@ -75,7 +90,7 @@
   .op-row input { flex: 1; min-width: 0; }
   .op-row button { flex: none; }
   .panel-toggle { display: none; }
-  @container (max-width: 1100px) { .st { display: none; } }
+  @container (max-width: 1100px) { .st { max-width: 150px; font-size: 10px; } .doc-title { max-width: 180px; } }
   @container (max-width: 960px) {
     .panel-toggle { display: inline-flex; }
     .side { position: absolute; top: 0; right: 0; bottom: 0; width: min(340px, 88cqw); display: none; z-index: 6; box-shadow: var(--shadow-lg); }
@@ -85,11 +100,12 @@
     .topbar > .file-action { display: none; }
     .more-actions { display: block; }
     .rev-label { display: none; }
-    body .doc-wrap .docx-wrapper { padding: 8px; }
+    body .doc-wrap .docx-wrapper { padding: 10px 8px 24px; }
   }
   @container (max-width: 520px) {
     .topbar { padding: 0 8px; gap: 5px; }
     .doc-title { display: none; }
+    .st { max-width: 110px; }
   }
 </style>
 
@@ -117,8 +133,12 @@
     </header>
     <div class="main">
       <div class="doc-wrap" :id="host_id" v-show="!load_error"></div>
-      <div class="load-error" v-if="load_error" role="alert"><strong>{{ $t('editor.open_failed') }}</strong>{{ load_error }}</div>
-      <div class="empty-hint" v-if="!file_path && !load_error">{{ $t('editor.empty_word') }}</div>
+      <div class="load-error" v-if="load_error" role="alert">
+        <strong>{{ $t('editor.open_failed') }}</strong>
+        <div>{{ load_error }}</div>
+        <div class="err-ops"><button class="tbtn primary" @click="onRetry">{{ $t('common.retry') }}</button></div>
+      </div>
+      <div class="empty-hint" v-if="!file_path && !load_error && !loading">{{ $t('editor.empty_word') }}</div>
       <aside class="side" :class="{open: panel_open}">
         <div class="panel">
           <div class="review-head"><h3>{{ $t('review.title') }}</h3><span class="review-stat">{{ rev_stat }}</span></div>
@@ -150,6 +170,20 @@
         </div>
       </aside>
     </div>
+    <div class="load-mask" v-if="loading" role="status" aria-live="polite">
+      <div class="load-card">
+        <div class="load-head">
+          <span class="spin"></span>
+          <div class="load-head-txt">
+            <div class="load-title">{{ loading_stage }}</div>
+            <div class="load-file" :title="file_path">{{ file_path ? fileName() : '' }}</div>
+          </div>
+        </div>
+        <div class="track"><div class="fill" :class="{indet: loading_percent < 0}" :style="loading_percent >= 0 ? {width: loading_percent + '%'} : {}"></div></div>
+        <div class="load-meta"><span>{{ loading_detail }}</span><span>{{ loading_elapsed }}s</span></div>
+        <div class="load-slow" v-if="loading_elapsed >= 10">{{ $t('editor.loading_slow') }}</div>
+      </div>
+    </div>
   </div>
 </body>
 
@@ -157,6 +191,7 @@
   import { pushRecent } from './recent.js'
   import { routeTask as parseRouteTask, routeKey as makeRouteKey } from './fs_paths.js'
   import { saveDocument } from './save_tx.js'
+  import { formatBytes, nextPaint, yieldTask, createLatestRunner } from './load_ui.js'
 
   // ===== 界面状态 =====
   ready = false
@@ -165,14 +200,19 @@
   load_error = ''
   file_path = ''
   is_new = false         // 新建（未保存）模式：保存时写入目标路径
+  loading = false
+  loading_stage = ''
+  loading_detail = ''
+  loading_percent = -1
+  loading_elapsed = 0
   rev_items = []         // 审阅队列条目（修订 + 批注）
   rev_stat = ''          // 统计行文案
   pending_delete_comment = -1 // 批注删除二次确认（待确认的批注 id；-1 = 无）
   sel_text = ''          // 当前选区描述
   op_replace = ''
   op_comment = ''
-  rev_render = false
-  panel_open = false     // 审阅栏默认关闭；显示修订或点击面板时展开
+  rev_render = true      // 默认显示 AI 红绿修订（与 SKILL.md 的人机审阅契约一致）
+  panel_open = false     // 审阅栏默认关闭；点击面板时展开
   active_para = ''       // 最近点击选中的段落 id（插入图片等的默认锚点）
   home_armed = false     // 「首页」未保存退出二次确认（再次点击才真正离开）
 
@@ -181,7 +221,6 @@
   reviewRef = null       // createDocxReview 返回组合
   selRef = null          // 最近一次选区 {paragraphId, start, end, text}
   _last_route = ''       // 已处理的 url + new（同页 query 变化去重）
-  _route_seq = 0         // 仅清理当前路由的失败标记
   // 本页面实例的文档容器 id：平台是“单文档多窗口”，全局 getElementById('docx-host')
   // 会命中第一个窗口的容器——每实例生成唯一 id（模板 :id 绑定），确保只命中自己的容器
   host_id = 'docx-host-' + Math.random().toString(36).slice(2, 8)
@@ -192,6 +231,44 @@
   let _load_seq = 0     // 文档加载次数（诊断）
   let _save_seq = 0     // 保存次数（诊断）
   let _home_timer = 0   // 「首页」二次确认复位计时器
+  let _elapsed_timer = 0
+  let _load_started_at = 0
+  let _disposed = false
+  const _open_runner = createLatestRunner()
+
+  const stopElapsed = () => {
+    if (_elapsed_timer) { clearInterval(_elapsed_timer); _elapsed_timer = 0 }
+  }
+  const startLoading = () => {
+    stopElapsed()
+    loading = true
+    loading_elapsed = 0
+    _load_started_at = Date.now()
+    _elapsed_timer = setInterval(() => {
+      loading_elapsed = Math.floor((Date.now() - _load_started_at) / 1000)
+    }, 500)
+  }
+  const stopLoading = () => {
+    stopElapsed()
+    loading = false
+  }
+  const setStage = (stageKey, detail, percent) => {
+    if (stageKey) loading_stage = $mod.$t(stageKey)
+    loading_detail = detail || ''
+    loading_percent = percent === undefined || percent === null ? -1 : percent
+  }
+  const handleDocStage = (name, sizeLabel) => {
+    if (name === 'parse') setStage('_stage.doc_parse', sizeLabel || '', -1)
+    else if (name === 'serialize') setStage('_stage.doc_pack', '', -1)
+    else if (name === 'render') setStage('_stage.doc_render', '', -1)
+  }
+  $scope.addCleanup(() => {
+    _disposed = true
+    _open_runner.invalidate()
+    stopElapsed()
+    clearTimeout(_home_timer)
+    clearTimeout(_refresh_timer)
+  })
 
   const nameOf = (p) => String(p || '').split('/').filter(Boolean).pop() || 'document.docx'
   fileName = () => nameOf(file_path)
@@ -212,7 +289,7 @@
   // ===== 引擎资源：本地优先，CDN 回退（构建产物随仓库发布）=====
   // ENGINE_V：引擎与空白模板资源版本——更新 vendor 资源后递增以破浏览器缓存
   const CDN_VENDOR = 'https://cdn.jsdelivr.net/gh/veypi/aic-skills@main/office_studio/ui/vendor/'
-  const ENGINE_V = '2026-09-13-6'
+  const ENGINE_V = '2026-12-27-1'
   const importLocal = (p) => import(new URL(((($mod.scoped || '').replace(/\/$/, '')) || '.') + '/' + p, location.origin).href)
   const loadEngineModule = async () => {
     try {
@@ -248,8 +325,8 @@
     }
     await new Promise((r) => setTimeout(r, 40))
     reviewRef = modRef.createDocxReview({ container: document.getElementById(host_id), revisionRendering: rev_render })
-    document.getElementById(host_id).addEventListener('mouseup', () => {
-      setTimeout(() => { selRef = reviewRef.view.getSelection(); refreshSel() }, 0)
+    $scope.addEventListener(document.getElementById(host_id), 'mouseup', () => {
+      setTimeout(() => { if (reviewRef && !_disposed) { selRef = reviewRef.view.getSelection(); refreshSel() } }, 0)
     })
     reviewRef.view.onPick((id) => { active_para = id })
     ready = true
@@ -293,8 +370,10 @@
   const TYPE_CLASS = { del: 'del', ins: 'ins', moveFrom: 'move', moveTo: 'move', cellIns: 'cell', cellDel: 'cell', cellMerge: 'cell' }
   const refreshRevisions = async () => {
     if (!reviewRef || !reviewRef.doc.loaded) { rev_items = []; rev_stat = ''; return }
-    const paras = reviewRef.doc.readParagraphs({}).paragraphs
-    const noOf = new Map(paras.map((p, i) => [p.id, i + 1]))
+    const ids = reviewRef.doc.readParagraphIdList
+      ? reviewRef.doc.readParagraphIdList()
+      : reviewRef.doc.readParagraphs({}).paragraphs.map((p) => p.id)
+    const noOf = new Map(ids.map((id, i) => [id, i + 1]))
     const items = []
     for (const r of reviewRef.doc.listRevisions()) {
       if (r.commentMark) continue   // 批注锚点标记不单列（批注本体展示）
@@ -330,25 +409,31 @@
 
   // ===== 核心操作 =====
   // opts.newFile = 新建模式：加载空白模板（vendor/blank.docx），点「保存」时才写入目标路径
-  const openPath = async (p, opts = {}) => {
-    if (!p) throw new Error('需要文件路径')
+  const openPathInner = async (p, opts, isCurrent) => {
     const asNew = !!(opts && opts.newFile)
-    load_error = ''
     const forceReload = !!(opts && opts.reload)
     // 同一文件重复打开防护：有未保存修改时不静默重载（防丢编辑；open({url, reload:true}) 强制）
     if (!asNew && !forceReload && file_path === p && reviewRef && reviewRef.doc.loaded
-      && reviewRef.doc._seq > _saved_seq) {
+      && reviewRef.doc._seq > _saved_seq && !load_error) {
       status_text = '未重载：有未保存修改（可用 open({url, reload:true}) 强制重载）'
       throw new Error('该文件已打开且有未保存修改；如确认从磁盘重载请用 open({url, reload:true})，或先 save()')
     }
+    load_error = ''
+    file_path = p
+    startLoading()
+    const alive = () => isCurrent() && !_disposed
     try {
       status_text = '加载中…'
+      setStage('_stage.engine', '', -1)
       await ensureEngine()
+      await nextPaint()
+      if (!alive()) return { ok: false, stale: true }
+
       if (asNew) {
         const ab = await loadBlankBytes()
-        await reviewRef.loadBytes(ab)
+        await reviewRef.loadBytes(ab, { onStage: (s) => handleDocStage(s, ''), shouldContinue: alive })
+        if (!alive()) return { ok: false, stale: true }
         selRef = null
-        // 新建即落盘：写一份有效的空文档到选定路径，再把它当作当前文档。
         const bytes = await reviewRef.exportBytes()
         const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
         const created = await $mod.$fs.writeFile(p, blob)
@@ -359,12 +444,22 @@
         _load_seq += 1
         pushRecent(file_path, nameOf(file_path))
         refreshSel()
+        setStage('_stage.doc_rev', '', -1)
         await refreshRevisions()
         status_text = '已新建 ' + nameOf(file_path)
         return { ok: true, path: file_path, created: true }
       }
+
+      setStage('_stage.read', '', -1)
+      let knownSize = 0
+      try {
+        const st = await $mod.$fs.stat(p)
+        knownSize = Number(st && st.size) || 0
+      } catch (e) { knownSize = 0 }
+      if (knownSize > 0) loading_detail = formatBytes(knownSize)
       const r = await $mod.$fs.readFile(p)
       if (r && r.ok === false) throw new Error(r.message || '读取失败')
+      if (!alive()) return { ok: false, stale: true }
       const content = r && r.content
       const blob = (content instanceof Blob) ? content : new Blob([content], { type: (r && r.mime) || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
       const name = nameOf(r.path || p)
@@ -373,7 +468,10 @@
       if (head !== '50 4b 03 04' && blob.size > 4 && head.slice(0, 5) !== '50 4b') {
         throw new Error('不是有效的 docx（zip 头缺失：' + head + '）')
       }
-      const info = await reviewRef.loadBytes(ab)
+      await nextPaint()
+      const sizeLabel = formatBytes(blob.size)
+      const info = await reviewRef.loadBytes(ab, { onStage: (s) => handleDocStage(s, sizeLabel), shouldContinue: alive })
+      if (!alive()) return { ok: false, stale: true }
       selRef = null
       file_path = p
       is_new = false
@@ -382,23 +480,31 @@
       _load_seq += 1
       pushRecent(r.path || p, name)
       refreshSel()
+      setStage('_stage.doc_rev', '', -1)
+      await yieldTask()
       await refreshRevisions()
       status_text = '已打开 ' + name + '（' + blob.size + ' B · ' + info.bookmarks.paragraphCount + ' 段落）'
       return { ok: true, path: p, size: blob.size, paragraphs: info.bookmarks.paragraphCount }
     } catch (e) {
+      if (!alive()) return { ok: false, stale: true }
       const msg = String((e && e.message) || e)
       load_error = msg
-      file_path = ''
       is_new = false
       rev_items = []
       rev_stat = ''
       selRef = null
       sel_text = ''
       active_para = ''
-      panel_open = false
       status_text = '打开失败：' + msg
       throw e
+    } finally {
+      if (isCurrent()) stopLoading()
     }
+  }
+
+  const openPath = (p, opts = {}) => {
+    if (!p) return Promise.reject(new Error('需要文件路径'))
+    return _open_runner.run((seq, isCurrent) => openPathInner(p, opts, isCurrent))
   }
 
   const saveNow = async (opts = {}) => {
@@ -471,6 +577,8 @@
     } catch (e) { status_text = '打开失败：' + String((e && e.message) || e) }
   }
 
+  onRetry = () => { if (file_path) return openPath(file_path, { reload: true }) }
+
   onSave = async () => {
     try { await saveNow() } catch (e) { status_text = '保存失败：' + String((e && e.message) || e) }
   }
@@ -500,8 +608,17 @@
     rev_render = !!(e && e.target && e.target.checked)
     panel_open = rev_render
     if (reviewRef) {
-      reviewRef.view.opts.revisionRendering = rev_render
-      await reviewRef.refresh()
+      try {
+        startLoading()
+        setStage('_stage.doc_render', '', -1)
+        await yieldTask()
+        reviewRef.view.opts.revisionRendering = rev_render
+        await reviewRef.refresh({ shouldContinue: () => !_disposed })
+      } catch (err) {
+        status_text = '修订显示切换失败：' + String((err && err.message) || err)
+      } finally {
+        stopLoading()
+      }
     }
   }
 
@@ -600,7 +717,7 @@
           return await openPath(path, { reload: data?.reload === true })
         } },
       { name: 'status', desc: '页面与文档状态（未就绪时也可调用）',
-        handler: async () => ({ ok: true, ready, boot_err, path: file_path, is_new, status: status_text, pending: rev_items.length, canSave: !!(reviewRef && reviewRef.doc.loaded), dirty: !!(reviewRef && reviewRef.doc.loaded && reviewRef.doc._seq > _saved_seq), loads: _load_seq, saves: _save_seq }) },
+        handler: async () => ({ ok: true, ready, loading, loading_stage, boot_err, path: file_path, is_new, status: status_text, pending: rev_items.length, canSave: !!(reviewRef && reviewRef.doc.loaded), dirty: !!(reviewRef && reviewRef.doc.loaded && reviewRef.doc._seq > _saved_seq), loads: _load_seq, saves: _save_seq }) },
       { name: 'list_revisions', desc: '列出待处理修订与批注',
         help: 'win(id).list_revisions()；返回 {ok, revisions, comments}',
         handler: async () => {
@@ -780,9 +897,10 @@
     const key = makeRouteKey(task)
     if (key === _last_route) return
     _last_route = key
-    const seq = ++_route_seq
-    try { await openPath(task.path, {newFile: task.newFile}) }
-    catch (error) { if (seq === _route_seq) _last_route = '' }
+    try {
+      const res = await openPath(task.path, {newFile: task.newFile})
+      if (res && res.stale) _last_route = ''
+    } catch (error) { _last_route = '' }
   }
 </script>
 <script>
@@ -792,7 +910,8 @@
   applyRoute()
 </script>
 <script dispose>
-  // 页面销毁：释放页面资源（路由订阅由 $scope 自动清理）
+  // 页面销毁：释放引擎视图监听、图片 Blob URL 与内部计时器
+  try { if (reviewRef && reviewRef.view && reviewRef.view.destroy) reviewRef.view.destroy() } catch (e) { /* 忽略 */ }
 </script>
 
 </html>

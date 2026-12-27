@@ -178,6 +178,12 @@ export class BrowserViewer {
     this.listeners = [];
     this.move = null;
     this.moveTimer = null;
+    // 滚轮本地合并：pendingWheel 只保留一份累积值（保留最新坐标/modifiers）。
+    this.pendingWheel = null;
+    this.wheelTimer = null;
+    // 拥塞静默丢弃的连续输入计数（不报 error，只留作诊断参考）。
+    this.droppedInput = 0;
+    this.profile = 'balanced';
     // 确认看门狗：这一帧还没画完时的兜底确认。
     this.ackTimer = null;
     this.ackSeq = null;
@@ -239,6 +245,41 @@ export class BrowserViewer {
     return out;
   }
 
+  // bufferedAmount 读取底层 DataChannel 缓冲字节数：ByteStream 提供则用之，
+  // 旧 mock / 旧实现没有该属性时按 0 处理。
+  bufferedAmount() {
+    const n = Number(this.stream?.bufferedAmount);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+
+  // setProfile 通过 CONTROL 包（不是 INPUT）让设备切换画质档位。
+  setProfile(name) {
+    if (this.closed) return false;
+    const body = encoder.encode(JSON.stringify({ type: 'set_profile', profile: name }));
+    return !!this.stream.send(this.packet(KIND_CONTROL, 0, body));
+  }
+
+  scheduleWheelFlush() {
+    if (this.closed || this.wheelTimer) return;
+    const delay = this.bufferedAmount() > 128 * 1024 ? 16 : 8;
+    this.wheelTimer = setTimeout(() => {
+      this.wheelTimer = null;
+      this.flushWheel();
+    }, delay);
+  }
+
+  flushWheel() {
+    if (this.closed || !this.pendingWheel) return;
+    // 链路拥塞：推迟发送，16ms 后重试；期间 wheel 事件继续合并进同一份累积值。
+    if (this.bufferedAmount() > 128 * 1024) {
+      this.scheduleWheelFlush();
+      return;
+    }
+    const pending = this.pendingWheel;
+    this.pendingWheel = null;
+    this.send(pending);
+  }
+
   send(message) {
     if (this.closed) return false;
     // 每个输入带一个事件号：设备合并连续事件后，回执不再与发送一一对应，
@@ -246,6 +287,15 @@ export class BrowserViewer {
     const id = ++this.inputSeq;
     const body = encoder.encode(JSON.stringify({ ...message, id }));
     if (!this.stream.send(this.packet(KIND_INPUT, 0, body))) {
+      // 拥塞丢弃时 ByteStream 返回 false 但流没关（stream.closed !== true）：
+      // 连续事件（移动/滚轮）静默计数丢弃；离散事件只提示 hint，绝不误报 error。
+      if (this.stream.closed !== true) {
+        const continuous = message.type === 'input_mouse'
+          && (message.eventType === 'mouseMoved' || message.eventType === 'mouseWheel');
+        if (continuous) this.droppedInput++;
+        else this.changed({ hint: 'input_dropped_congested' });
+        return false;
+      }
       this.changed({ error: 'send_failed' });
       return false;
     }
@@ -324,7 +374,13 @@ export class BrowserViewer {
       this.changed({ error: 'invalid_frame' });
       return;
     }
-    if (message.type === 'input') {
+    if (message.type === 'profile') {
+      // 设备确认/广播当前画质档位：同步回显（多开页面也能保持一致）。
+      if (typeof message.profile === 'string' && message.profile) {
+        this.profile = message.profile;
+        this.changed({ profile: message.profile });
+      }
+    } else if (message.type === 'input') {
       const id = message.id || 0;
       const sent = id ? this.inputSentAt.get(id) : 0;
       const inputMs = sent ? Math.round(performance.now() - sent) : 0;
@@ -440,7 +496,9 @@ export class BrowserViewer {
       this.moveTimer = setTimeout(() => {
         this.moveTimer = null;
         if (this.move) {
-          this.send(this.move);
+          // 悬停移动可丢：缓冲积压超过 64KB 时跳过本次发送。
+          if (this.bufferedAmount() > 64 * 1024) this.droppedInput++;
+          else this.send(this.move);
           this.move = null;
         }
       }, 30);
@@ -451,7 +509,19 @@ export class BrowserViewer {
       const message = this.mouse(event, 'mouseWheel');
       if (!message) return;
       const step = event.deltaMode === 1 ? 16 : 1;
-      this.send({ ...message, button: 'none', deltaX: event.deltaX * step, deltaY: event.deltaY * step });
+      const dx = event.deltaX * step;
+      const dy = event.deltaY * step;
+      if (this.pendingWheel) {
+        this.pendingWheel = {
+          ...message,
+          button: 'none',
+          deltaX: this.pendingWheel.deltaX + dx,
+          deltaY: this.pendingWheel.deltaY + dy,
+        };
+      } else {
+        this.pendingWheel = { ...message, button: 'none', deltaX: dx, deltaY: dy };
+      }
+      this.scheduleWheelFlush();
     }, { passive: false });
     on(keyboard, 'keydown', event => {
       if (event.isComposing || event.key === 'Process' || event.key === 'Dead') return;
@@ -489,6 +559,8 @@ export class BrowserViewer {
     if (this.closed) return;
     this.closed = true;
     if (this.moveTimer) clearTimeout(this.moveTimer);
+    if (this.wheelTimer) { clearTimeout(this.wheelTimer); this.wheelTimer = null; }
+    this.pendingWheel = null;
     if (this.ackTimer) { clearTimeout(this.ackTimer); this.ackTimer = null; }
     if (this.fpsTimer) { clearInterval(this.fpsTimer); this.fpsTimer = null; }
     if (this.onVisibility) {
@@ -511,7 +583,7 @@ export class BrowserSession {
     this.state = {
       devices: [], selectedHostId: '', selectedPageId: '', pageUrl: '',
       live: false, dialog: null, dialogText: '', busy: false, refreshing: false, status: '',
-      hint: '', fps: 0, inputMs: 0,
+      hint: '', fps: 0, inputMs: 0, profile: 'balanced', streamOpen: false, lastError: '',
     };
     this.directory = new BrowserDirectory(hosts, rows => this.onRows(rows));
     this.pageByHost = new Map();
@@ -740,6 +812,44 @@ export class BrowserSession {
     this.viewer = new BrowserViewer(this.canvas, this.keyboard, {
       connection, changed: event => this.onStream(event),
     });
+    this.state.streamOpen = true;
+  }
+
+  // setProfile 让当前画面流切到指定档位；页面未选中或流未打开时不发。
+  setProfile(name) {
+    if (this.closed || !this.state.selectedPageId || !this.viewer || this.viewer.closed) return false;
+    if (!['saver', 'balanced', 'sharp'].includes(name)) return false;
+    return this.viewer.setProfile(name);
+  }
+
+  // diagnosticReport 汇总脱敏诊断（URL 只保留 origin，去掉 query/hash 防 token 泄漏）。
+  async diagnosticReport() {
+    const connection = this.connection();
+    const device = this.device();
+    const page = this.page();
+    let castStats = null;
+    let castError = '';
+    if (connection && !connection.closed) {
+      try { castStats = await browserCall(connection, 'cast_stats', {}); }
+      catch (error) { castError = String(error?.message || error); }
+    }
+    return buildDiagnosticReport({
+      ua: globalThis.navigator?.userAgent || 'unknown',
+      hardwareConcurrency: globalThis.navigator?.hardwareConcurrency || 0,
+      hostId: this.state.selectedHostId,
+      deviceStatus: device?.status || 'unknown',
+      connected: !!(connection && !connection.closed),
+      selectedPageId: this.state.selectedPageId,
+      title: page?.title || '',
+      origin: safeOrigin(page?.url || this.state.pageUrl),
+      live: this.state.live,
+      fps: this.state.fps,
+      inputMs: this.state.inputMs,
+      profile: this.state.profile,
+      lastError: this.state.lastError || '',
+      hint: this.state.hint || '',
+      castStats, castError,
+    });
   }
 
   // scheduleReconnect 流断了自己接回来：退避 1s / 2s / 4s，不等下一轮轮询。
@@ -757,6 +867,7 @@ export class BrowserSession {
   stopViewer() {
     if (this.viewer) { this.viewer.close(); this.viewer = null; }
     this.viewerConnection = null;
+    this.state.streamOpen = false;
     this.state.live = false;
     this.state.fps = 0;
     this.state.inputMs = 0;
@@ -771,6 +882,10 @@ export class BrowserSession {
     }
     if (event.inputMs !== undefined && event.inputMs !== this.state.inputMs) {
       this.state.inputMs = event.inputMs;
+      dirty = true;
+    }
+    if (event.profile && event.profile !== this.state.profile) {
+      this.state.profile = event.profile;
       dirty = true;
     }
     if (event.live) { this.state.live = true; this.reconnectAttempt = 0; this.changed(this.state); return; }
@@ -794,6 +909,7 @@ export class BrowserSession {
     if (event.error) {
       this.state.live = false;
       this.state.status = String(event.error);
+      this.state.lastError = this.state.status;
       this.stopViewer();
       this.changed(this.state);
       return;
@@ -815,6 +931,7 @@ export class BrowserSession {
         return await fn();
       } catch (error) {
         this.state.status = String(error?.message || error);
+        this.state.lastError = this.state.status;
         this.changed(this.state);
         return undefined;
       } finally {
@@ -1017,3 +1134,42 @@ export class BrowserSession {
 
 // keyboardReady 画布与键盘输入框都在才挂画面。
 const keyboardReady = session => !!(session.canvas && session.keyboard);
+
+// safeOrigin 只保留 URL 的 origin（协议+主机+端口），绝不带 query/hash/path：
+// 诊断报告可能被贴进公开 issue，query 里的 token 不能泄漏。解析失败也不回原文。
+export const safeOrigin = raw => {
+  const value = String(raw || '').trim();
+  if (!value || value === 'about:blank') return value || '(none)';
+  try {
+    const url = new URL(value);
+    return url.origin && url.origin !== 'null' ? url.origin : url.protocol;
+  } catch {
+    return '(invalid URL)';
+  }
+};
+
+// buildDiagnosticReport 拼简洁的 Markdown 诊断文本（纯函数，方便脱敏测试）。
+export const buildDiagnosticReport = info => {
+  const statsText = info.castStats ? JSON.stringify(info.castStats, null, 2)
+    : `(unavailable${info.castError ? ': ' + info.castError : ''})`;
+  return [
+    '## Browser Diagnostics',
+    `- UA: ${info.ua}`,
+    `- Hardware concurrency: ${info.hardwareConcurrency}`,
+    `- Device: id=${info.hostId || '(none)'} status=${info.deviceStatus} connected=${info.connected} pageId=${info.selectedPageId || '(none)'}`,
+    `- Page: title=${JSON.stringify(info.title || '')} origin=${info.origin}`,
+    `- Stream: live=${info.live} fps=${info.fps} inputMs=${info.inputMs}ms profile=${info.profile}`,
+    `- Last error: ${info.lastError || '(none)'}`,
+    `- Last hint: ${info.hint || '(none)'}`,
+    '',
+    '### cast_stats',
+    '```json',
+    statsText,
+    '```',
+    '',
+    '### Troubleshooting',
+    '- `starved > 0`: the viewer window may be hidden or the browser tab frozen; bring the view back to the foreground and check its ack state.',
+    '- `ackFailed > 0` or missing `cast_stats`: Chrome CDP connection is failing or the browser crashed; check the device browser service.',
+    '- Low fps, high `dropped` ratio or high `avg_ack_rtt_ms`: the link/page is congested; switch quality to `saver` in the top bar to reduce bandwidth and decode load.',
+  ].join('\n');
+};

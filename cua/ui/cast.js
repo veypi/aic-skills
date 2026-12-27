@@ -8,6 +8,7 @@
 //               [u32 pts_ms][Annex B AU]。
 
 const textDecoder = new TextDecoder();
+const textEncoder = new TextEncoder();
 
 const KIND_FRAME = 1;
 const KIND_CONTROL = 2;
@@ -16,7 +17,12 @@ const HEADER_BYTES = 13;
 const FRAME_HEADER_BYTES = 9;
 const MAX_PACKET_BYTES = 16 * 1024 * 1024;
 
-export const ACK_WATCHDOG_MS = 1500;
+// 硬解会把末尾参考帧留在内部管道里直到后续帧到达：给在途未输出帧留出驻留配额，
+// 只有持续 ≥DECODE_STALL_MIN_PENDING 帧无输出且超过 DECODE_STALL_MS 才判为停滞。
+// 绝不用 startup flush 或单帧短超时杀解码器——WebKit 的 VideoDecoder 在 flush() 后
+// 会把内部「需要关键帧」标志重置（下一帧给 P 帧即同步抛 DataError: Key frame is required）。
+export const DECODE_STALL_MS = 4000;
+export const DECODE_STALL_MIN_PENDING = 8;
 // 远程桌面宁可跳帧，也不能积出几百毫秒的操作延迟。
 export const MAX_DECODE_QUEUE = 2;
 
@@ -27,6 +33,19 @@ const hexByte = value => value.toString(16).padStart(2, '0');
 
 // H264 SPS 的前三个字节是 profile_idc / constraint flags / level_idc。
 // WebCodecs 的 avc1.PPCCLL 正好由这三个字节的十六进制组成。
+export async function probeHevcSupport(width = 1920, height = 1080) {
+  if (typeof globalThis.VideoDecoder?.isConfigSupported !== 'function') return false;
+  for (const codec of ['hev1.1.6.L120.B0', 'hev1.1.6.L93.B0']) {
+    try {
+      const result = await globalThis.VideoDecoder.isConfigSupported({
+        codec, width, height, optimizeForLatency: true, hardwareAcceleration: 'prefer-hardware',
+      });
+      if (result?.supported) return true;
+    } catch {}
+  }
+  return false;
+}
+
 export function codecFromAnnexB(data) {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   for (let i = 0; i + 4 < bytes.length;) {
@@ -66,19 +85,23 @@ export class CuaCast {
     frame = () => {},
     closed = () => {},
     error = () => {},
+    config = () => {},
     decoderFactory = callbacks => new globalThis.VideoDecoder(callbacks),
-    startupFlush = true,
   }) {
     if (!connection?.openStream) throw new Error('CUA cast requires a connection');
     this.onFrame = frame;
     this.onClosed = closed;
     this.onError = error;
+    this.onConfig = config;
     this.decoderFactory = decoderFactory;
-    this.startupFlush = startupFlush;
     this.closed = false;
     this.buffer = new Uint8Array(0);
     this.config = {};
-    this.metrics = {received: 0, submitted: 0, decoded: 0, skipped: 0, errors: 0};
+    this.lastKeyframeAt = 0;
+    this.lastProgressDecoded = 0;
+    this.lastProgressAt = performance.now();
+    this.stallStage = 0;
+    this.metrics = {received: 0, submitted: 0, decoded: 0, skipped: 0, errors: 0, keyframeRequests: 0};
     this.decoder = null;
     this.generation = 0;
     this.codec = '';
@@ -98,6 +121,7 @@ export class CuaCast {
         this.onClosed(reason);
       },
     });
+    this.stallTimer = setInterval(() => this.checkStall(), 1000);
   }
 
   async ready() {
@@ -107,7 +131,51 @@ export class CuaCast {
 
   stats() {
     return {...this.metrics, decodeQueueSize: this.decoder?.decodeQueueSize || 0,
-      pendingOutputs: this.pendingOutputs.size};
+      pendingOutputs: this.pendingOutputs.size,
+      profile: this.config.profile || '', displayId: this.config.display_id || 'primary',
+      captureId: this.config.capture_id || 0};
+  }
+
+  // requestKeyframe 走视频流上行的 CONTROL（view 通道始终随画面一起建立，
+  // 不依赖 control 流是否在线）。服务端原生编码器立即产 IDR，FFmpeg 则限速换档。
+  requestKeyframe(force = false) {
+    if (this.closed) return false;
+    const now = Date.now();
+    if (!force && now - this.lastKeyframeAt < 300) return false;
+    this.lastKeyframeAt = now;
+    try {
+      const payload = textEncoder.encode(JSON.stringify({type: 'request_idr'}));
+      const ok = this.stream.send(this.packet(KIND_CONTROL, 0, payload));
+      if (ok) this.metrics.keyframeRequests++;
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // checkStall 用当前解码代的 pendingOutputs（resetDecoder 会清空，不受历史丢帧影响）
+  // 与「最近一次真实解码输出时间」判断真停滞：先重置并请求 IDR，仍无输出才报会话错误。
+  checkStall(now = performance.now()) {
+    if (this.closed) return;
+    if (this.metrics.decoded !== this.lastProgressDecoded) {
+      this.lastProgressDecoded = this.metrics.decoded;
+      this.lastProgressAt = now;
+      this.stallStage = 0;
+      return;
+    }
+    if (this.pendingOutputs.size < DECODE_STALL_MIN_PENDING) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const elapsed = now - this.lastProgressAt;
+    if (this.stallStage === 0 && elapsed >= DECODE_STALL_MS) {
+      this.stallStage = 1;
+      this.lastProgressAt = now;
+      this.resetDecoder();
+      this.requestKeyframe(true);
+    } else if (this.stallStage === 1 && elapsed >= DECODE_STALL_MS) {
+      // reset 后 pendingOutputs 已清零；再次攒够在途配额说明新解码器也吐不出帧。
+      this.stallStage = 2;
+      this.report(castError('cast_decode_stalled', 'CUA video decoder produced no frames after IDR recovery', {fatal: true}));
+    }
   }
 
   packet(kind, seq, payload = new Uint8Array(0)) {
@@ -156,13 +224,15 @@ export class CuaCast {
     if (message.type === 'config') {
       const value = message.config && typeof message.config === 'object' ? message.config : message;
       const keys = ['codec', 'width', 'height', 'source_width', 'source_height', 'fps'];
+      const extraKeys = ['profile', 'display_id', 'capture_id', 'codec_family'];
       const next = {...this.config};
-      for (const key of keys) {
+      for (const key of [...keys, ...extraKeys]) {
         if (value[key] !== undefined) next[key] = value[key];
       }
       const changed = keys.some(key => next[key] !== this.config[key]);
       this.config = next;
       if (changed) this.resetDecoder();
+      this.onConfig({...next});
       return;
     }
     const sessionError = (message.type === 'error' && (!message.scope || message.scope === 'session'))
@@ -180,16 +250,8 @@ export class CuaCast {
 
   receiveFrame(seq, payload) {
     this.metrics.received++;
-    const entry = {seq, acked: false, timer: null};
+    const entry = {seq, acked: false};
     this.pendingAcks.add(entry);
-    entry.timer = setTimeout(() => {
-      if (this.pendingOutputs.has(entry)) {
-        this.report(castError('cast_decode_timeout', 'CUA H264 decoder output timed out'));
-        this.resetDecoder();
-      } else {
-        this.finish(entry);
-      }
-    }, ACK_WATCHDOG_MS);
     if (payload.length < FRAME_HEADER_BYTES) {
       this.report(castError('cast_invalid_frame_header', 'Invalid CUA cast frame header'));
       this.resetDecoder();
@@ -206,13 +268,16 @@ export class CuaCast {
     const jumped = this.lastSeq !== null && seq !== this.lastSeq + 1n;
     this.lastSeq = seq;
     if (jumped && !idr) {
-      // 保留旧 GOP 的在途输出；下一个 IDR 自带完整参考链，无需杀掉解码器。
+      // 保留旧 GOP 的在途输出；同时主动向设备请求 IDR 加速恢复。
       this.waitingForIDR = true;
       this.metrics.skipped++;
       this.finish(entry);
+      this.requestKeyframe();
       return;
     }
-    if (this.waitingForIDR && !idr) { this.metrics.skipped++; this.finish(entry); return; }
+    if (this.waitingForIDR && !idr) {
+      this.metrics.skipped++; this.finish(entry); this.requestKeyframe(); return;
+    }
     if (this.overloaded()) {
       if (idr) {
         // IDR 不依赖旧 GOP；若旧输入仍积压，在关键帧边界彻底丢掉它。
@@ -243,6 +308,7 @@ export class CuaCast {
 
     let generation;
     try {
+      // HEVC 与 H.264 共用同一解码器配置（codec 字符串由 config 下发或 SPS 提取）。
       const decoder = this.ensureDecoder(codec, codedWidth, codedHeight);
       generation = this.generation;
       this.pendingOutputs.add(entry);
@@ -254,25 +320,11 @@ export class CuaCast {
       }));
       this.metrics.submitted++;
       this.waitingForIDR = false;
-      if (this.startupFlush && this.metrics.submitted === 1) {
-        // 某些 VideoDecoder 实现在流式 decode 后一直压着首帧；显式 flush
-        // 既能促成交付，也能把隐藏的格式错误立即暴露出来。
-        decoder.flush().then(() => {
-          if (this.closed || generation !== this.generation) return;
-          if (this.metrics.decoded === 0) {
-            this.report(castError('cast_flush_empty', 'CUA H264 decoder flush completed without a decoded frame',
-              {fatal: true}));
-          }
-        }, error => {
-          if (this.closed || generation !== this.generation) return;
-          this.report(castError('cast_flush_failed', error?.message || String(error), {fatal: true, cause: error}));
-        });
-      }
     } catch (error) {
       if (generation === undefined || generation === this.generation) {
-        // 解码器配置失败已经带自己的 code；其它解码异常统一归到 decode_failed。
         this.report(error?.code ? error : castError('cast_decode_failed', error?.message || String(error), {cause: error}));
         this.resetDecoder();
+        this.requestKeyframe();
       }
       this.finish(entry);
     }
@@ -288,6 +340,7 @@ export class CuaCast {
         if (this.closed || generation !== this.generation) return;
         this.report(castError('cast_decode_failed', error?.message || String(error), {cause: error}));
         this.resetDecoder();
+        this.requestKeyframe();
       },
     });
     this.decoder = decoder;
@@ -299,8 +352,8 @@ export class CuaCast {
         codedWidth,
         codedHeight,
         optimizeForLatency: true,
-        // 首个 IDR 后的显式 flush 保证首帧交付；硬解已经同一份 Annex B
-        // 码流实测（首帧与连续 60 帧均正常），不要错误降级到软解。
+        // 不调用 flush()（WebKit 在 flush 后强制下一帧必须关键帧），
+        // 硬解已同一份 Annex B 码流实测首帧与连续解码，不降级软解。
         hardwareAcceleration: 'prefer-hardware',
         // Annex B 按长度/起始码自带参数集，不能使用 AVCC description。
       });
@@ -354,6 +407,9 @@ export class CuaCast {
           sourceWidth: entry.sourceWidth,
           sourceHeight: entry.sourceHeight,
           codec: entry.codec,
+          profile: this.config.profile || '',
+          displayId: this.config.display_id || 'primary',
+          captureId: this.config.capture_id || 0,
         });
       }
     } catch (error) {
@@ -390,8 +446,6 @@ export class CuaCast {
   finish(entry) {
     if (entry.acked) return;
     entry.acked = true;
-    if (entry.timer) clearTimeout(entry.timer);
-    entry.timer = null;
     this.pendingAcks.delete(entry);
     this.ack(entry.seq);
   }
@@ -409,12 +463,11 @@ export class CuaCast {
   close() {
     if (this.closed) return;
     this.closed = true;
-    this.buffer = new Uint8Array(0);
-    for (const entry of this.pendingAcks) {
-      if (entry.timer) clearTimeout(entry.timer);
-      entry.timer = null;
-      entry.acked = true;
+    if (this.stallTimer) {
+      clearInterval(this.stallTimer);
+      this.stallTimer = null;
     }
+    this.buffer = new Uint8Array(0);
     this.pendingAcks.clear();
     this.resetDecoder();
     for (const videoFrame of this.videoFrames) videoFrame.close();

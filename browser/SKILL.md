@@ -1,6 +1,6 @@
 ---
 name: browser
-version: 1.2.16
+version: 1.2.17
 description: 用设备上的 Chrome 实时查看与操作网页：CDP 通道供 AI 驱动浏览器，UI 提供同一浏览器的实时画面与人工交互。
 ---
 
@@ -87,7 +87,7 @@ MCP 工具（`browser <tool> --input '{...}' --json`，标量参数自动映射�
 | `click` / `fill` | 按引用点击 / 填值 |
 | `screenshot` | 截图（PNG） |
 | `dialog_status` / `dialog_answer` | 页面上 JS 对话框（alert/confirm/prompt）的查询与应答 |
-| `cast_stats` | 画面链路只读自检（会话、订阅者数、收/发帧数、页面 ack 数、ack 失败数、丢弃帧数、停止喂帧的订阅者数） |
+| `cast_stats` | 画面链路**只读**自检（会话、订阅者数、收/发帧数、页面 ack 数、ack 失败数、丢弃帧数、停止喂帧的订阅者数，以及当前 `profile`/`quality`/`max_width`/`max_height`、平均确认往返 `avg_ack_rtt_ms` 与排障建议数组 `hints`；健康时 `hints` 为 `[]`）。它不改档位，切档走流内 CONTROL |
 
 页面级工具接受可选 `target_id`；UI 始终显式传递，避免并行操作抢改共享 session。
 AI 可先 `attach` 选定当前页后省略。attach 使用页面级 WebSocket 直连并缓存连接，不经过会激活可见 Chrome 的 `Target.attachToTarget`。页面级命令不会激活标签页或抢占系统窗口焦点；原始 CDP 入口也禁止 `Target.activateTarget`、`Page.bringToFront` 和 `Browser.setWindowBounds`，新建标签强制后台创建。元素引用取自最近一次快照；先看 schema 再传参。
@@ -113,6 +113,22 @@ echo '{"url":"https://example.com/"}' | browser navigate --input - --json
   出了问题（页面重开流）。
 - **页面确认**：页面画完一帧才回确认（背压：一帧在途）；画不完时页面自己有
   1.5 秒看门狗兜底确认，否则设备会停止喂帧。
+- **画质三档**（`Page.startScreencast` 的 `maxWidth`/`maxHeight` 是上限，帧比例仍随视口）：
+  - `saver`（省流）：quality 40、上限 960×540
+  - `balanced`（均衡，默认）：quality 60、上限 1280×720
+  - `sharp`（高清）：quality 85、上限 1920×1080
+  - **流内切档**：页面上行发 kind 2 CONTROL JSON `{type:"set_profile", profile:"saver"|"balanced"|"sharp", id?:number}`。
+    设备更新参数、若在播则异步重调 `startScreencast`（不在读循环里同步等 CDP），向所有订阅者广播
+    `{type:"profile", profile:name}`，并向请求方回 `{type:"profile", profile:name, request_id:id}`。
+    非法档位只给请求方回 `{type:"error", scope:"input", error:...}`，**不断流、不改档、不影响其它订阅者**；
+    未知 CONTROL type 忽略。UI 顶栏画质下拉与多开页面通过该广播双向同步。
+- **输入节流与拥塞丢弃**：滚轮在页面本地按 8ms 窗口合并（累加 delta，保留最新坐标/modifiers），
+  `bufferedAmount > 128KB` 时推迟 16ms 重试且只保留一份累积值；`pointermove` 在 `bufferedAmount > 64KB`
+  时跳过本次悬停移动。链路拥塞丢弃输入（流未关闭）时，连续事件静默计数丢弃、离散事件只提示 hint
+  （`input_dropped_congested`），不误报 error 拆流。
+- **复制诊断**：顶栏诊断按钮收集脱敏报告（UA、`hardwareConcurrency`、设备连接状态、页面标题与
+  **仅 origin**（剥离 query/hash 防 token 泄漏）、fps/inputMs、当前档位、最近 error/hint 及 `cast_stats`
+  返回）并附排障提示复制到剪贴板。
 - **窗口不可见时页面自己放掉流**：看不见就断开（设备停 screencast，不烧 CPU），
   可见时自己接回来。
 - 没有人观看时设备停止 screencast（避免持续合成占满 CPU）。
@@ -129,6 +145,10 @@ echo '{"url":"https://example.com/"}' | browser navigate --input - --json
 | `BROWSER_CDP_URL` | 接入**已经在运行**的浏览器：`host:port` / `http://…` / `ws://…`（前两种会自动问 `/json/version` 换 WebSocket）。设了就不起本地 Chrome，关闭只断连、绝不杀对方进程；`BROWSER_PROFILE`/`BROWSER_HEADLESS` 等启动项在此模式下无效 |
 | `BROWSER_PROXY` | Chrome 代理地址 |
 | `BROWSER_CHROME_ARGS` | 额外 Chrome 参数 |
+| `BROWSER_CAST_PROFILE` | 初始画质档位：`saver` / `balanced` / `sharp`（默认 `balanced`，非法值回退 `balanced`） |
+| `BROWSER_CAST_QUALITY` | 启动时覆盖初始档位的 JPEG 质量（1–100），仅对初始内存参数生效 |
+| `BROWSER_CAST_MAX_WIDTH` | 启动时覆盖初始档位的最大宽度像素（正整数） |
+| `BROWSER_CAST_MAX_HEIGHT` | 启动时覆盖初始档位的最大高度像素（正整数） |
 
 `BROWSER_STREAM_ADDR` 由 pod 在启动时注入，包内 UI 的流名为 `view`，无需手工配置。
 

@@ -1,6 +1,6 @@
 ---
 name: office_studio
-version: 1.0.12
+version: 1.0.13
 nickname: Office Studio
 description: Office 文档工作台：打开、编辑、保存真实 office 文件（xlsx/docx/csv），AI 与用户共用同一编辑器协作。当前已接入 Excel（xlsx 与 csv 编辑）与 Word（docx 审阅/表格编辑/插图，红字修订），含统一首页（打开/新建 + 共享历史）
 keywords: [office, excel, xlsx, csv, word, docx, 表格, 文档, 电子表格, 编辑器, 工作簿, 审阅, 修订, 新建, 首页, 历史, 契约]
@@ -45,7 +45,7 @@ Office 文件工作台：在平台窗口里打开真实 office 文件（**零复
 | 指令 | 说明 | 参数 |
 | --- | --- | --- |
 | `open` | 打开 /fs 路径的 xlsx 或 csv（OS opener 入口） | `{url, paths?}` |
-| `status` | 页面状态（未就绪也可调）；`kind` = `csv` / `xlsx` | 无 |
+| `status` | 页面状态（未就绪也可调）；`kind` = `csv` / `xlsx`；加载期间返回 `loading: true` 与阶段 `loading_stage` | 无 |
 | `diag` | 调试诊断 | 无 |
 | `read_range` | 读范围值与公式 | `{range: 'A1:D5'}` |
 | `cell_info` | 单格内部结构 | `{cell: 'D2'}` |
@@ -55,7 +55,9 @@ Office 文件工作台：在平台窗口里打开真实 office 文件（**零复
 
 ### CSV（.csv）
 
-CSV 只承载**值**：没有公式、样式、工作表。Excel 工作台按下面的语义读写（实现 `ui/csv.js`，纯函数 + node 单测）：
+CSV **文件本体**只承载**值**：没有公式、样式、工作表。Excel 工作台按下面的语义读写（实现 `ui/csv.js`，纯函数 + node 单测）：
+
+- **界面默认排版（仅显示样式，不写入 CSV 文件）**：表头浅蓝底加粗 + 底部细边框、冻结首行、自动筛选（引擎启用筛选插件时）、按前 200 行采样估算列宽（中英文宽度区分，88–320px）、表头 34px / 数据行 28px、数字右对齐与极浅斑马纹。打开过程按批写入并在批间刷新进度遮罩；超过安全上限（50 万行 / 1024 列 / 300 万单元格）显式报错并给出拆分建议。
 
 - **打开**：文本解码 UTF-8（非法则回退 GBK），按 RFC4180 解析（引号内逗号/换行、`""` 转义、CRLF/LF/CR、剥 BOM），灌进空白工作簿；纯数字写成数值，前导 0 的编号与超过 15 位的数字保持文本（不丢精度）；只认逗号分隔，不猜分隔符；末尾空行丢弃、中间空行保留；引号未闭合直接报错。
 - **保存**：目标路径以 `.csv` 结尾时，只导出**活动工作表数据区的计算值**（公式取结果；样式与其它工作表不保留）；字段含 `, " CR LF` 时加引号；行尾 CRLF；带 UTF-8 BOM（Windows Excel 双击打开中文不乱码）；空表写空文件。目标不是 `.csv` 时照旧导出 xlsx。
@@ -75,7 +77,7 @@ CSV 只承载**值**：没有公式、样式、工作表。Excel 工作台按下
 | 指令 | 说明 | 参数 |
 | --- | --- | --- |
 | `open` | 打开 /fs 路径的 docx；同文件有未保存修改时拒绝静默重载 | `{url, paths?, reload?}`；reload:true 从磁盘强制重载 |
-| `status` | 页面/文档状态（未就绪也可调） | 无 |
+| `status` | 页面/文档状态（未就绪也可调）；加载期间含 `loading: true` 与 `loading_stage` | 无 |
 | `read_text` | 读段落索引 `[{id,text}]`；单段 / 分页 / 空段 | `{para?}` / `{offset, limit}` / `{empty: true}` / `{ids: ['_bk_a', '_bk_b']}` |
 | `list_revisions` | 列出待处理修订与批注 | 无参。返回 `{ok, revisions:[{id,type,author,text,paraId}], comments:[...]}` |
 | `search_text` | 按子串搜索段落 | `{q: '条款'}` |
@@ -120,6 +122,7 @@ CSV 只承载**值**：没有公式、样式、工作表。Excel 工作台按下
 - **同锚多次插入的堆叠方向**：`pos:'after'` 每次都插到锚点后的第一个位置——同一锚点连续插入时**后插的更靠前**；需要正序时用**链式锚定**（把上一条返回的 `paragraphId` / `newParagraphIds` 作下一条锚点）
 - **删除 / 移动**：`delete_paragraph`、`move_paragraph` 默认都产生红字修订（接受=生效、拒绝=完整恢复）；`plain:true` 直改不进修订流；移动 = 目标处插入副本（ins）+ 原处删除（del）两条修订
 - **保存冲突检测**：save 前比对磁盘与打开时内容（sha-256）——磁盘被外部修改时**拒绝覆盖**（`force:true` 强制）；有未保存修改时同一文件重复 `open` 会被拒绝（`open({url, reload:true})` 从磁盘强制重载）
+- **加载反馈与默认修订显示**：打开期间页面显示进度遮罩（加载引擎 / 读文件 / 解析结构 / 准备渲染数据 / 排版渲染阶段 + 已耗时），「显示修订」默认开启（AI 修订直接以绿字插入/红字删除线可见，无需先勾开关）；连续打开经队列串行处理、过期请求自动丢弃，失败保留错误卡片与「重试」按钮
 - **编号自检**：`style_report` 返回标题大纲（`headings[].number` = 页面上渲染的自动编号）与各样式段落统计——批量填充前后各跑一次，编号错位/样式污染可即时发现
 
 ### 样式与格式（批量编写 / 填充文档时必读）
@@ -171,8 +174,8 @@ CSV 只承载**值**：没有公式、样式、工作表。Excel 工作台按下
 
 引擎与模板资源经 jsDelivr（`gh/veypi/aic-skills`）分发（不占平台带宽）：
 
-- Excel 引擎：`univer-excel.bundle.js`（16MB → gzip 3.7MB）——大文件走**独立资产分支** `office_assets`（`https://cdn.jsdelivr.net/gh/veypi/aic-skills@office_assets/`），页面直接引用；样式 `univer-excel.css` 在 `ui/vendor/`
-- Word：`ui/vendor/docx-review.bundle.js`（本地优先、CDN 回退；2026-09-13 版：精确定位映射 + 表格读写/行列编辑 + 插图 + 段落删除/移动 + 样式编号报告）
+- Excel 引擎：`univer-excel.bundle.js`（16MB → gzip 3.7MB）——大文件走**独立资产分支** `office_assets`（`https://cdn.jsdelivr.net/gh/veypi/aic-skills@office_assets/`），页面流式下载并显示 MB 进度（多窗口共享一次下载）；样式 `univer-excel.css` 在 `ui/vendor/`，本地优先加载并等待注入完成后再创建编辑器
+- Word：`ui/vendor/docx-review.bundle.js`（本地优先、CDN 回退；2026-12-27 版：在原审阅能力之上加入线性段落书签插入与线性内部书签清理（消除大文档 O(n²) 卡死）、STORE 免压缩渲染临时包（保存仍 DEFLATE）、图片 Blob URL 替代 base64、容器事件委托与 O(1) 段落索引，源码在 `temps/review-spike/src/`）
 - 空白模板：`ui/vendor/blank.docx`（~10KB；新建 Word 用）
 - Word 页面以 `?v=<ENGINE_V>` 查询参数破缓存（更新 vendor 资源后同步递增）
 
