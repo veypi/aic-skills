@@ -117,6 +117,9 @@ type browserStreamControl struct {
 	Event string  `json:"event,omitempty"`
 	X     float64 `json:"x,omitempty"`
 	Y     float64 `json:"y,omitempty"`
+	// Profile 是画质档位回执（type=profile）；RequestID 对应 set_profile 请求里的 id。
+	Profile   string `json:"profile,omitempty"`
+	RequestID uint64 `json:"request_id,omitempty"`
 }
 
 // browserInputQueue 是人工输入的待发队列：读循环只负责入队，派发在另一路。
@@ -410,10 +413,38 @@ func (p *browserStreamPeer) readInputs(ctx context.Context) error {
 			// 只入队，不在这里派发：同步等 CDP 会让高频输入（滚动）堆成秒级
 			// 延迟，还会堵住上面的画面确认。
 			p.inputs.push(input)
+		case msgControl:
+			// 页面→设备 CONTROL：目前只承载流内画质切换，绝不在这里同步等 CDP。
+			p.handleControl(payload)
 		default:
 			// 未知类型：忽略（协议向前兼容）。
 		}
 	}
+}
+
+// browserStreamCommand 是页面上行发来的 CONTROL 正文。
+type browserStreamCommand struct {
+	Type    string `json:"type"`
+	Profile string `json:"profile"`
+	ID      uint64 `json:"id"`
+}
+
+// handleControl 处理页面发来的 CONTROL：合法 set_profile 切档并回发带 request_id
+// 的 profile 回执；非法档位只给该订阅者回 scope=input 的错误（不拆流、不影响他人）。
+// 未知 CONTROL type 忽略（向前兼容）。
+func (p *browserStreamPeer) handleControl(payload []byte) {
+	var cmd browserStreamCommand
+	if err := json.Unmarshal(payload, &cmd); err != nil {
+		return
+	}
+	if cmd.Type != "set_profile" {
+		return
+	}
+	if _, err := p.service.setCastProfile(cmd.Profile); err != nil {
+		_ = p.sendControl(browserStreamControl{Type: "error", Scope: "input", Error: err.Error()})
+		return
+	}
+	_ = p.sendControl(browserStreamControl{Type: "profile", Profile: cmd.Profile, RequestID: cmd.ID})
 }
 
 // dispatchLoop 逐条派发输入。连续事件在队列里已被合并，所以这里总是处理

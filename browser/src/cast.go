@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log"
+	"strconv"
 	"time"
 )
 
@@ -32,7 +34,104 @@ const (
 	// castProbeInterval 是探活帧的间隔：饥饿的订阅者每这么久收到一张帧，
 	// 页面缓过来（补一个确认）就恢复喂帧。
 	castProbeInterval = 10 * time.Second
+
+	castProfileSaver    = "saver"
+	castProfileBalanced = "balanced"
+	castProfileSharp    = "sharp"
 )
+
+// castProfileSpec 是一档画面清晰度参数：maxWidth/maxHeight 是上限，
+// 实际帧比例仍由 Chrome 视口决定。
+type castProfileSpec struct {
+	Quality   int
+	MaxWidth  int
+	MaxHeight int
+}
+
+// castProfilePresets 是三档固定预设：saver 省流、balanced 均衡（默认，保持原行为）、
+// sharp 高清（文字更清晰，带宽与解码开销更高）。
+var castProfilePresets = map[string]castProfileSpec{
+	castProfileSaver:    {Quality: 40, MaxWidth: 960, MaxHeight: 540},
+	castProfileBalanced: {Quality: castQuality, MaxWidth: castMaxWidth, MaxHeight: castMaxHeight},
+	castProfileSharp:    {Quality: 85, MaxWidth: 1920, MaxHeight: 1080},
+}
+
+// initialCastProfile 读取启动时的初始档位与可选参数覆盖：
+// BROWSER_CAST_PROFILE（默认 balanced）以及 BROWSER_CAST_QUALITY /
+// BROWSER_CAST_MAX_WIDTH / BROWSER_CAST_MAX_HEIGHT。非法 env 值忽略并回退默认。
+func initialCastProfile() (string, castProfileSpec) {
+	name := firstEnv("BROWSER_CAST_PROFILE")
+	if name == "" {
+		name = castProfileBalanced
+	}
+	spec, ok := castProfilePresets[name]
+	if !ok {
+		log.Printf("browser: unknown BROWSER_CAST_PROFILE %q, fallback to balanced", name)
+		name = castProfileBalanced
+		spec = castProfilePresets[castProfileBalanced]
+	}
+	if v, err := strconv.Atoi(firstEnv("BROWSER_CAST_QUALITY")); err == nil && v > 0 && v <= 100 {
+		spec.Quality = v
+	}
+	if v, err := strconv.Atoi(firstEnv("BROWSER_CAST_MAX_WIDTH")); err == nil && v > 0 {
+		spec.MaxWidth = v
+	}
+	if v, err := strconv.Atoi(firstEnv("BROWSER_CAST_MAX_HEIGHT")); err == nil && v > 0 {
+		spec.MaxHeight = v
+	}
+	return name, spec
+}
+
+// castStateLocked 返回当前档位名与参数；零值 service（单测直建）按 balanced 处理。
+// 调用方必须持有 castMu。
+func (s *service) castStateLocked() (string, castProfileSpec) {
+	if s.castProfile == "" {
+		return castProfileBalanced, castProfilePresets[castProfileBalanced]
+	}
+	return s.castProfile, s.castSpec
+}
+
+// castProfileParams 返回 Page.startScreencast 的参数（每次新建 map，可安全异步使用）。
+func (s *service) castProfileParams() map[string]any {
+	s.castMu.Lock()
+	_, spec := s.castStateLocked()
+	s.castMu.Unlock()
+	return map[string]any{
+		"format":        castFormatJPEG,
+		"quality":       spec.Quality,
+		"maxWidth":      spec.MaxWidth,
+		"maxHeight":     spec.MaxHeight,
+		"everyNthFrame": 1,
+	}
+}
+
+// setCastProfile 切换画质档位：更新内存参数，若 screencast 正在跑则异步
+// （带超时 ctx，绝不在 CDP 读循环里同步 b.Call）重新 startScreencast 应用新参数，
+// 并给所有订阅者广播 CONTROL {type:"profile", profile:name}。
+func (s *service) setCastProfile(name string) (castProfileSpec, error) {
+	spec, ok := castProfilePresets[name]
+	if !ok {
+		return castProfileSpec{}, fmt.Errorf("invalid cast profile %q: want saver, balanced or sharp", name)
+	}
+	s.castMu.Lock()
+	s.castProfile = name
+	s.castSpec = spec
+	session := s.castSession
+	s.castMu.Unlock()
+
+	if b := s.currentBrowser(); session != "" && b != nil && !b.IsClosed() {
+		params := s.castProfileParams()
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if _, err := b.Call(ctx, "Page.startScreencast", params, session); err != nil {
+				log.Printf("browser: apply cast profile %s failed: %v", name, err)
+			}
+		}()
+	}
+	s.broadcastControl(browserStreamControl{Type: "profile", Profile: name})
+	return spec, nil
+}
 
 // castPending 是一帧在途的确认状态。
 type castPending struct {
@@ -298,13 +397,7 @@ func (s *service) expireCast(seq uint64) {
 // 不调 Page.enable：实测在扁平会话下调它会让 Chrome 直接断连（1006），
 // 而 screencast 本身并不需要它。
 func (s *service) startCast(ctx context.Context, b *Browser, session string) error {
-	_, err := b.Call(ctx, "Page.startScreencast", map[string]any{
-		"format":        castFormatJPEG,
-		"quality":       castQuality,
-		"maxWidth":      castMaxWidth,
-		"maxHeight":     castMaxHeight,
-		"everyNthFrame": 1,
-	}, session)
+	_, err := b.Call(ctx, "Page.startScreencast", s.castProfileParams(), session)
 	if err != nil {
 		log.Printf("browser: startScreencast failed: %v", err)
 	}

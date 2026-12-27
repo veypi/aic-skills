@@ -10,30 +10,46 @@
   body { height: 100%; min-height: 0; overflow: hidden; container-type: inline-size; }
   button { font: inherit; }
   button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-  .ed { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+  .ed { position: relative; height: 100%; min-height: 0; display: flex; flex-direction: column; }
   .topbar { flex: none; height: 46px; min-height: 46px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border-color); min-width: 0; }
   .brand { flex: none; height: 30px; display: inline-flex; align-items: center; padding: 0; border: 0; border-bottom: 1px solid transparent; background: transparent; color: var(--text-color); cursor: pointer; font-size: 12px; font-weight: var(--font-weight-medium); line-height: 1; white-space: nowrap; }
   .brand:hover { color: var(--color-primary); border-bottom-color: currentColor; }
   .doc-title { min-width: 0; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-color-secondary); font-size: 11px; }
   .grow { flex: 1; }
-  .st { max-width: 300px; overflow: hidden; text-overflow: ellipsis; color: var(--text-color-tertiary); font-size: 10px; white-space: nowrap; }
+  .st { max-width: 280px; overflow: hidden; text-overflow: ellipsis; color: var(--text-color-tertiary); font-size: 11px; white-space: nowrap; }
   .err { color: var(--color-danger); }
-  .tbtn { flex: none; min-height: 30px; padding: 3px 5px; border: 0; border-bottom: 1px solid transparent; border-radius: 0; background: transparent; color: var(--text-color-tertiary); cursor: pointer; font-size: 11px; white-space: nowrap; }
-  .tbtn:hover { color: var(--color-primary); border-bottom-color: currentColor; }
-  .tbtn.primary { color: var(--color-primary); border-bottom-color: var(--color-primary); }
+  .tbtn { flex: none; min-height: 30px; padding: 3px 10px; border: 1px solid var(--border-color); border-radius: var(--radius-md, 8px); background: transparent; color: var(--text-color-secondary); cursor: pointer; font-size: 12px; white-space: nowrap; }
+  .tbtn:hover { color: var(--color-primary); border-color: var(--color-primary); }
+  .tbtn.primary { color: var(--color-primary); border-color: var(--color-primary); }
   .wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .app { flex: 1; min-height: 0; }
   .empty-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; color: var(--text-color-tertiary); font-size: var(--font-size-sm); text-align: center; pointer-events: none; }
-  .load-error { position: absolute; left: 50%; top: 50%; z-index: 3; width: min(560px, calc(100% - 40px)); box-sizing: border-box; transform: translate(-50%, -50%); padding: 16px 18px; border-left: 2px solid var(--color-danger); background: var(--bg-color); box-shadow: var(--shadow-md); color: var(--color-danger); font-size: var(--font-size-sm); line-height: 1.65; overflow-wrap: anywhere; }
-  .load-error strong { display: block; margin-bottom: 5px; font-weight: var(--font-weight-medium); }
+  .load-error { position: absolute; left: 50%; top: 50%; z-index: 5; width: min(560px, calc(100% - 40px)); box-sizing: border-box; transform: translate(-50%, -50%); padding: 18px 20px; border: 1px solid color-mix(in srgb, var(--color-danger) 40%, var(--border-color)); border-radius: var(--radius-md, 8px); background: color-mix(in srgb, var(--bg-color) 95%, transparent); box-shadow: var(--shadow-lg); color: var(--color-danger); font-size: var(--font-size-sm); line-height: 1.65; overflow-wrap: anywhere; }
+  .load-error strong { display: block; margin-bottom: 6px; font-weight: var(--font-weight-medium); }
+  .err-ops { margin-top: 12px; display: flex; gap: 10px; }
+  .load-mask { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; background: color-mix(in srgb, var(--bg-color) 78%, transparent); backdrop-filter: blur(2px); }
+  .load-card { width: min(430px, 100%); box-sizing: border-box; padding: 22px 24px; border: 1px solid var(--border-color); border-radius: var(--radius-lg, 12px); background: color-mix(in srgb, var(--bg-color) 96%, transparent); box-shadow: var(--shadow-lg); }
+  .load-head { display: flex; align-items: center; gap: 13px; }
+  .spin { flex: none; width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--color-primary) 20%, transparent); border-top-color: var(--color-primary); animation: office-spin .8s linear infinite; }
+  .load-head-txt { flex: 1; min-width: 0; }
+  .load-title { color: var(--text-color); font-size: var(--font-size-md, 14px); font-weight: var(--font-weight-medium); }
+  .load-file { margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-color-tertiary); font-size: var(--font-size-xs); }
+  .track { margin-top: 18px; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--border-color) 65%, transparent); overflow: hidden; }
+  .fill { height: 100%; border-radius: 999px; background: var(--color-primary); transition: width .2s ease; }
+  .fill.indet { width: 34%; animation: office-indet 1.2s ease-in-out infinite; }
+  .load-meta { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-color-tertiary); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; }
+  .load-slow { margin-top: 10px; color: var(--color-warning); font-size: var(--font-size-xs); line-height: 1.5; }
+  @keyframes office-spin { to { transform: rotate(360deg); } }
+  @keyframes office-indet { 0% { transform: translateX(-110%); } 100% { transform: translateX(310%); } }
   @container (max-width: 680px) {
-    .doc-title { max-width: 180px; }
-    .st { display: none; }
+    .doc-title { max-width: 160px; }
+    .st { max-width: 120px; font-size: 10px; }
   }
   @container (max-width: 430px) {
-    .topbar { padding: 0 8px; gap: 5px; }
+    .topbar { padding: 0 8px; gap: 6px; }
     .brand { font-size: 11px; }
     .doc-title { display: none; }
+    .st { max-width: 96px; }
   }
 </style>
 
@@ -50,8 +66,26 @@
     </header>
     <div class="wrap">
       <div :id="host_id" class="app" v-show="!load_error"></div>
-      <div class="load-error" v-if="load_error" role="alert"><strong>{{ $t('editor.open_failed') }}</strong>{{ load_error }}</div>
-      <div class="empty-hint" v-if="!file_path && !load_error">{{ $t('editor.empty_excel') }}</div>
+      <div class="load-error" v-if="load_error" role="alert">
+        <strong>{{ $t('editor.open_failed') }}</strong>
+        <div>{{ load_error }}</div>
+        <div class="err-ops"><button class="tbtn primary" @click="onRetry">{{ $t('common.retry') }}</button></div>
+      </div>
+      <div class="empty-hint" v-if="!file_path && !load_error && !loading">{{ $t('editor.empty_excel') }}</div>
+    </div>
+    <div class="load-mask" v-if="loading" role="status" aria-live="polite">
+      <div class="load-card">
+        <div class="load-head">
+          <span class="spin"></span>
+          <div class="load-head-txt">
+            <div class="load-title">{{ loading_stage }}</div>
+            <div class="load-file" :title="file_path">{{ file_path ? fileName() : '' }}</div>
+          </div>
+        </div>
+        <div class="track"><div class="fill" :class="{indet: loading_percent < 0}" :style="loading_percent >= 0 ? {width: loading_percent + '%'} : {}"></div></div>
+        <div class="load-meta"><span>{{ loading_detail }}</span><span>{{ loading_elapsed }}s</span></div>
+        <div class="load-slow" v-if="loading_elapsed >= 10">{{ $t('editor.loading_slow') }}</div>
+      </div>
     </div>
   </div>
 </body>
@@ -60,7 +94,8 @@
   import { pushRecent } from './recent.js'
   import { routeTask as parseRouteTask, routeKey as makeRouteKey, extOf } from './fs_paths.js'
   import { saveDocument } from './save_tx.js'
-  import { parseCsv, inferCell, stringifyCsv } from './csv.js'
+  import { parseCsv, inferCell, stringifyCsv, assertCsvSupported, csvBatchRows, csvBatchMatrix, csvColumnWidths } from './csv.js'
+  import { formatBytes, nextPaint, yieldTask, createLatestRunner, importModuleShared } from './load_ui.js'
 
   // ===== 界面状态 =====
   ready = false
@@ -68,52 +103,147 @@
   status_text = ''
   load_error = ''
   file_path = ''
-  is_new = false         // 新建（未保存）模式：保存时写入目标路径
-  last_pick = ''         // 上次“打开”选择器返回的原始信息（诊断）
-  last_diag = ''         // 上次读取文件的数据形态（诊断）
+  is_new = false
+  loading = false
+  loading_stage = ''
+  loading_detail = ''
+  loading_percent = -1
+  loading_elapsed = 0
+  last_pick = ''
+  last_diag = ''
 
-  // ===== 引擎引用（窗口级，避免响应式包装）=====
+  // ===== 引擎引用与加载控制（窗口级私有）=====
   modRef = null
   univerRef = null
   apiRef = null
-  _last_route = ''       // 已处理的 url + new（同页 query 变化去重）
-  _route_seq = 0         // 仅清理当前路由的失败标记
-  // 本页面实例的容器 id：平台是“单文档多窗口”，全局 getElementById('app')
-  // 会命中第一个窗口的容器——每实例生成唯一 id（模板 :id 绑定），确保只命中自己的容器
+  _last_route = ''
   host_id = 'excel-host-' + Math.random().toString(36).slice(2, 8)
+
+  const ZEBRA_STYLE = { bg: { rgb: '#f5f7fb' } }
+  const UNIVER_UNCOMPRESSED_BYTES = 16190134
+  let _css_promise = null
+  let _elapsed_timer = 0
+  let _load_started_at = 0
+  let _disposed = false
+  const _open_runner = createLatestRunner()
 
   const nameOf = (p) => String(p || '').split('/').filter(Boolean).pop() || 'workbook.xlsx'
   fileName = () => nameOf(file_path)
+  const stopElapsed = () => {
+    if (_elapsed_timer) { clearInterval(_elapsed_timer); _elapsed_timer = 0 }
+  }
+  const startLoading = () => {
+    stopElapsed()
+    loading = true
+    loading_elapsed = 0
+    _load_started_at = Date.now()
+    _elapsed_timer = setInterval(() => {
+      loading_elapsed = Math.floor((Date.now() - _load_started_at) / 1000)
+    }, 500)
+  }
+  const stopLoading = () => {
+    stopElapsed()
+    loading = false
+  }
+  const setStage = (stageKey, detail, percent) => {
+    if (stageKey) loading_stage = $mod.$t(stageKey)
+    loading_detail = detail || ''
+    loading_percent = percent === undefined || percent === null ? -1 : percent
+  }
+  $scope.addCleanup(() => {
+    _disposed = true
+    _open_runner.invalidate()
+    stopElapsed()
+  })
 
-  // ===== CSV：只承载值（无公式 / 样式 / 多表），解析与序列化在 csv.js =====
+  // ===== CSV：文本解码 + 分批写入 + 默认商务排版（仅界面样式，保存 CSV 仍只导值）=====
   const decodeText = async (content) => {
     if (typeof content === 'string') return content
     const bytes = content instanceof Blob ? await content.arrayBuffer() : content
     if (!(bytes instanceof ArrayBuffer) && !ArrayBuffer.isView(bytes)) throw new Error('CSV 读取失败：内容不是文本或字节')
     try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
-    catch (e) { return new TextDecoder('gbk').decode(bytes) } // 非 UTF-8（常见 GBK 导出）回退
+    catch (e) { return new TextDecoder('gbk').decode(bytes) }
   }
 
-  // 文本 → 新空白工作簿（数值按 inferCell 推断，缺列补空）；返回数据行数
-  const loadCsv = async (content) => {
+  const loadCsv = async (content, isCurrent) => {
+    setStage('_stage.csv_parse', '', -1)
+    await nextPaint()
     const rows = parseCsv(await decodeText(content))
+    const shape = assertCsvSupported(rows)
+    if (!isCurrent() || _disposed) return { stale: true }
+
+    setStage('_stage.csv_write', '', 2)
+    createFreshEditor()
     modRef.createBlankWorkbook(univerRef)
-    if (!rows.length) return 0
-    const cols = rows.reduce((m, r) => Math.max(m, r.length), 0)
-    const values = rows.map((r) => {
-      const line = r.map(inferCell)
-      while (line.length < cols) line.push('')
-      return line
-    })
+    if (!shape.rows || !shape.cols) return { rows: 0, cols: 0 }
+
     const sheet = getSheet()
-    // FRange 越界会直接抛错：先按需扩表（只扩不缩），再整块写入
-    if (sheet.getMaxRows() < values.length) sheet.setRowCount(values.length)
+    const cols = shape.cols
+    if (sheet.getMaxRows() < shape.rows) sheet.setRowCount(shape.rows)
     if (sheet.getMaxColumns() < cols) sheet.setColumnCount(cols)
-    await sheet.getRange(0, 0, values.length, cols).setValues(values)
-    return values.length
+
+    // 表头样式
+    try {
+      const headRange = sheet.getRange(0, 0, 1, cols)
+      headRange.setBackgroundColor('#e8eef8')
+        .setFontColor('#1f2937')
+        .setFontWeight('bold')
+        .setFontSize(11)
+        .setVerticalAlignment('middle')
+        .setHorizontalAlignment('left')
+      const enums = apiRef.Enum || {}
+      if (enums.BorderType && enums.BorderStyleTypes) {
+        headRange.setBorder(enums.BorderType.BOTTOM, enums.BorderStyleTypes.THIN, '#b8c9e6')
+      }
+    } catch (e) { console.warn('[office] CSV 表头样式跳过：', e) }
+
+    // 数据区字号、行高与列宽（按前 200 行采样，区分中英文宽度）
+    try {
+      if (shape.rows > 1) {
+        sheet.getRange(1, 0, shape.rows - 1, cols)
+          .setFontSize(11)
+          .setVerticalAlignment('middle')
+          .setHorizontalAlignment('normal')
+      }
+      sheet.setRowHeight(0, 34)
+      if (shape.rows > 1) sheet.setRowHeights(1, shape.rows - 1, 28)
+      const widths = csvColumnWidths(rows)
+      const directCols = Math.min(cols, 200)
+      for (let c = 0; c < directCols; c++) sheet.setColumnWidth(c, widths[c])
+      if (cols > directCols) sheet.setColumnWidths(directCols, cols - directCols, 120)
+    } catch (e) { console.warn('[office] CSV 尺寸样式部分跳过：', e) }
+
+    // 冻结首行 + 自动筛选（插件未启用时仅告警，不阻断打开）
+    try { sheet.setFrozenRows(1) } catch (e) { console.warn('[office] CSV 冻结首行跳过：', e) }
+    if (shape.rows > 1) {
+      try {
+        const flt = sheet.getRange(0, 0, shape.rows, cols).createFilter()
+        if (!flt) console.warn('[office] 当前引擎未启用筛选插件，跳过自动筛选')
+      } catch (e) { console.warn('[office] CSV 自动筛选跳过：', e) }
+    }
+
+    // 先写表头，再按批写数据行；每批之间让出主线程刷新进度条
+    const headerLine = []
+    const firstRow = rows[0] || []
+    for (let c = 0; c < cols; c++) headerLine.push(inferCell(firstRow[c] ?? ''))
+    sheet.getRange(0, 0, 1, cols).setValues([headerLine])
+
+    const totalDataRows = shape.rows - 1
+    const batchRows = csvBatchRows(cols)
+    let written = 0
+    while (written < totalDataRows) {
+      if (!isCurrent() || _disposed) return { stale: true }
+      const count = Math.min(batchRows, totalDataRows - written)
+      const matrix = csvBatchMatrix(rows, 1 + written, count, cols, ZEBRA_STYLE)
+      sheet.getRange(1 + written, 0, count, cols).setValues(matrix)
+      written += count
+      const percent = totalDataRows > 0 ? Math.min(99, Math.round((written / totalDataRows) * 100)) : 100
+      setStage('_stage.csv_write', $mod.$t('editor.csv_write_progress', { done: written, total: totalDataRows }), percent)
+      await yieldTask()
+    }
+    return { rows: shape.rows, cols }
   }
 
-  // 活动工作表数据区 → CSV 文本（公式取计算结果；空表 → 空串）
   const csvText = () => {
     const sheet = getSheet()
     const lastRow = sheet.getLastRow()
@@ -122,47 +252,76 @@
     return stringifyCsv(sheet.getRange(0, 0, lastRow + 1, lastCol + 1).getValues())
   }
 
-  // ===== 引擎资源：统一走 jsDelivr 加速源（不引本地，平台只服务页面本体）=====
-  // 大文件（univer 引擎）走独立资产分支 office_assets；css 等在 ui/vendor/ 随技能目录。
-  // 更新流程：构建产物提交到 office_assets 分支后 purge 缓存即时生效——
-  // https://purge.jsdelivr.net/gh/veypi/aic-skills@office_assets/univer-excel.bundle.js
+  // ===== 引擎资源：bundle 走流式下载（有真实 MB 进度），CSS 本地优先并 await 注入完成 =====
   const CDN_ASSETS = 'https://cdn.jsdelivr.net/gh/veypi/aic-skills@office_assets/'
   const CDN_VENDOR = 'https://cdn.jsdelivr.net/gh/veypi/aic-skills@main/office_studio/ui/vendor/'
-  const loadEngineModule = async () => {
-    return await import(CDN_ASSETS + 'univer-excel.bundle.js')
+  const ENGINE_BUNDLE_URL = CDN_ASSETS + 'univer-excel.bundle.js'
+
+  const loadEngineCss = () => {
+    if (_css_promise) return _css_promise
+    _css_promise = (async () => {
+      if (document.getElementById('office-univer-css')) return true
+      let text = ''
+      try {
+        const r = await fetch('vendor/univer-excel.css')
+        if (r.ok) text = await r.text()
+      } catch (e) { text = '' }
+      if (!text) {
+        try {
+          const r = await fetch(CDN_VENDOR + 'univer-excel.css')
+          if (r.ok) text = await r.text()
+        } catch (e) { text = '' }
+      }
+      if (text && !document.getElementById('office-univer-css')) {
+        const s = document.createElement('style')
+        s.id = 'office-univer-css'
+        s.textContent = text
+        document.head.appendChild(s)
+        return true
+      }
+      if (!text) throw new Error('表格样式资源加载失败（univer-excel.css）')
+      return true
+    })()
+    _css_promise.catch(() => { _css_promise = null })
+    return _css_promise
   }
 
-  // ===== 引擎样式（CDN 源，fetch 后内联注入；失败不阻断）=====
-  const loadEngineCss = async () => {
-    let text = ''
+  const loadEngineModule = (onProgress) => importModuleShared(ENGINE_BUNDLE_URL, {
+    expectedBytes: UNIVER_UNCOMPRESSED_BYTES,
+    onProgress,
+  })
+
+  const ensureModule = async (onProgress) => {
+    boot_err = ''
     try {
-      const r = await fetch(CDN_VENDOR + 'univer-excel.css')
-      if (r.ok) text = await r.text()
-    } catch (e) { /* 样式失败不阻断 */ }
-    if (text) {
-      const s = document.createElement('style')
-      s.textContent = text
-      document.head.appendChild(s)
+      const [mod] = await Promise.all([
+        loadEngineModule(onProgress),
+        loadEngineCss(),
+      ])
+      modRef = mod
+      return mod
+    } catch (e) {
+      boot_err = String((e && e.message) || e)
+      status_text = '引擎加载失败'
+      throw new Error('引擎加载失败：' + boot_err)
     }
   }
-  loadEngineCss()
 
-  // ===== 引擎引导（懒启动：首次打开文件时才创建，确保容器已可见）=====
   const settleResize = () => setTimeout(() => { try { window.dispatchEvent(new Event('resize')) } catch (e) { /* 忽略 */ } }, 80)
 
-  const ensureEngine = async () => {
-    if (apiRef) { settleResize(); return }
-    if (!modRef) {
-      boot_err = ''
-      try {
-        modRef = await loadEngineModule()
-      } catch (e) {
-        boot_err = String((e && e.message) || e)
-        status_text = '引擎加载失败'
-        throw new Error('引擎加载失败：' + boot_err)
-      }
+  const disposeCurrentEditor = () => {
+    ready = false
+    apiRef = null
+    if (univerRef) {
+      try { if (typeof univerRef.dispose === 'function') univerRef.dispose() } catch (e) { console.warn('[office] 释放旧工作簿失败：', e) }
     }
-    await new Promise((r) => setTimeout(r, 40)) // 等容器可见并完成布局
+    univerRef = null
+    const host = document.getElementById(host_id)
+    if (host) host.replaceChildren()
+  }
+
+  const createFreshEditor = () => {
+    disposeCurrentEditor()
     const inst = modRef.createExcelApp({ container: host_id })
     univerRef = inst.univer
     apiRef = inst.univerAPI
@@ -170,36 +329,33 @@
     settleResize()
   }
 
-  // 后台预热（只取模块，不创建编辑器）
-  const prefetch = async () => {
-    if (modRef) return
-    try { modRef = await loadEngineModule() } catch (e) { /* ensureEngine 时再报 */ }
-  }
-  prefetch()
+  // 后台预热模块与样式（共享缓存，与正式打开不会重复下载）
+  importModuleShared(ENGINE_BUNDLE_URL, { expectedBytes: UNIVER_UNCOMPRESSED_BYTES }).then((m) => { modRef = modRef || m }).catch(() => {})
+  loadEngineCss().catch(() => {})
 
-  // ===== 核心操作 =====
-  // opts.newFile = 新建模式：不读文件，直接用引擎默认空工作簿（点「保存」时才写入目标路径）
-  const openPath = async (p, opts = {}) => {
-    if (!p) throw new Error('需要文件路径')
+  // ===== 核心操作（队列串行 + 最新请求优先，杜绝旧请求覆盖新文件或叠加工作簿）=====
+  const openPathInner = async (p, opts, isCurrent) => {
     const asNew = !!(opts && opts.newFile)
     if (asNew && extOf(p) === '.csv') throw new Error('新建仅支持 .xlsx（CSV 请打开已有文件后另存）')
     load_error = ''
+    file_path = p
+    startLoading()
     try {
-      status_text = '加载中…'
-      await ensureEngine()
+      let modReady = false
+      const modP = ensureModule((info) => {
+        if (!isCurrent() || modReady) return
+        const percent = info.total > 0 ? Math.min(98, Math.round((info.loaded / info.total) * 100)) : -1
+        setStage('_stage.engine', formatBytes(info.loaded) + (info.total > 0 ? ' / ' + formatBytes(info.total) : ''), percent)
+      }).then((m) => { modReady = true; return m })
+      modP.catch(() => { /* 由下方 await modP 统一处理 */ })
+
       if (asNew) {
-        // 同一实例上重复进入新建模式（路由复用且已有文档）：重置引擎为空工作簿
-        if (apiRef && file_path) {
-          try { if (univerRef && typeof univerRef.dispose === 'function') univerRef.dispose() } catch (e) { /* 忽略 */ }
-          univerRef = null
-          apiRef = null
-          ready = false
-          const host = document.getElementById(host_id)
-          if (host) host.replaceChildren()
-          await ensureEngine()
-        }
-        modRef.createBlankWorkbook(univerRef) // 引擎默认无单位：显式创建空白工作簿
-        // 新建即落盘：写一份有效的空工作簿到选定路径，再把它当作当前文档。
+        setStage('_stage.engine', '', -1)
+        await modP
+        await yieldTask()
+        if (!isCurrent() || _disposed) return { ok: false, stale: true }
+        createFreshEditor()
+        modRef.createBlankWorkbook(univerRef)
         const blank = await modRef.exportWorkbookToBlob(apiRef, nameOf(p))
         const created = await $mod.$fs.writeFile(p, blank)
         file_path = created.path || p
@@ -208,18 +364,36 @@
         status_text = '已新建 ' + nameOf(file_path)
         return { ok: true, path: file_path, created: true }
       }
+
+      // 读取文件与下载引擎并行：先 stat 拿大小用于展示，读文件期间引擎继续下载
+      setStage('_stage.read', '', -1)
+      let knownSize = 0
+      try {
+        const st = await $mod.$fs.stat(p)
+        knownSize = Number(st && st.size) || 0
+      } catch (e) { knownSize = 0 }
+      if (!modReady && knownSize > 0) loading_detail = formatBytes(knownSize)
       const r = await $mod.$fs.readFile(p)
       if (r && r.ok === false) throw new Error(r.message || '读取失败')
-      if (extOf(p) === '.csv') {
-        const rows = await loadCsv(r && r.content)
-        file_path = p
-        is_new = false
-        pushRecent(r.path || p, nameOf(r.path || p))
-        last_diag = 'csv rows=' + rows
-        status_text = '已打开 ' + nameOf(p) + '（CSV，' + rows + ' 行）'
-        return { ok: true, path: p, kind: 'csv', rows }
-      }
+      if (!modReady) setStage('_stage.engine', loading_detail, loading_percent)
+      await modP
+      if (!isCurrent() || _disposed) return { ok: false, stale: true }
+
       const content = r && r.content
+      if (extOf(p) === '.csv') {
+        const res = await loadCsv(content, isCurrent)
+        if (res && res.stale) return { ok: false, stale: true }
+        file_path = (r && r.path) || p
+        is_new = false
+        pushRecent(file_path, nameOf(file_path))
+        last_diag = 'csv rows=' + res.rows + ' cols=' + res.cols
+        status_text = '已打开 ' + nameOf(file_path) + '（CSV，' + res.rows + ' 行）'
+        return { ok: true, path: file_path, kind: 'csv', rows: res.rows }
+      }
+
+      setStage('_stage.parse_sheet', formatBytes(knownSize), -1)
+      createFreshEditor()
+      await nextPaint()
       const isBlob = content instanceof Blob
       const blob = isBlob ? content : new Blob([content], { type: (r && r.mime) || 'application/octet-stream' })
       let head = ''
@@ -228,34 +402,39 @@
         head = Array.from(new Uint8Array(ab)).map((b) => b.toString(16).padStart(2, '0')).join(' ')
       } catch (e) { head = 'read-err' }
       last_diag = JSON.stringify({ path: p, tree: r && r.path, ctype: typeof content, ctor: content && content.constructor && content.constructor.name, isBlob, blobSize: blob.size, mime: r && r.mime, size: r && r.size, dir: !!(r && r.dir), head })
-      const name = nameOf(r.path || p)
       if (blob.size < 4 || head.slice(0, 5) !== '50 4b') {
         throw new Error('不是有效的 xlsx（zip 头缺失）｜' + last_diag)
       }
+      const name = nameOf(r.path || p)
       const f = new File([blob], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
       await modRef.loadWorkbookFromBlob(univerRef, f)
+      if (!isCurrent() || _disposed) return { ok: false, stale: true }
       file_path = p
       is_new = false
       pushRecent(r.path || p, name)
       status_text = '已打开 ' + name + '（' + blob.size + ' B）'
       return { ok: true, path: p, size: blob.size }
     } catch (e) {
+      if (!isCurrent() || _disposed) return { ok: false, stale: true }
       const msg = String((e && e.message) || e)
       load_error = msg
-      file_path = ''
-      is_new = false
       status_text = '打开失败：' + msg
       throw e
+    } finally {
+      if (isCurrent()) stopLoading()
     }
   }
 
-  // 保存事务：先写成功再切换当前路径；写失败保留原路径与原状态。
+  const openPath = (p, opts = {}) => {
+    if (!p) return Promise.reject(new Error('需要文件路径'))
+    return _open_runner.run((seq, isCurrent) => openPathInner(p, opts, isCurrent))
+  }
+
   const saveNow = async (opts = {}) => {
     if (!file_path) throw new Error('未打开文件（可先 open <fs 路径>）')
     if (!apiRef) throw new Error('编辑器未就绪')
     const target = opts.path || file_path
     const csv = extOf(target) === '.csv'
-    // 目标以 .csv 结尾 → 只导出活动工作表的计算值；否则导出 xlsx
     const content = csv ? csvText() : await modRef.exportWorkbookToBlob(apiRef, nameOf(target))
     const size = content instanceof Blob ? content.size : new Blob([content]).size
     const result = await saveDocument({
@@ -287,7 +466,7 @@
     return wb.getActiveSheet()
   }
 
-  // ===== 用户界面事件（裸赋值注册到 $data，模板事件绑定才能解析）=====
+  // ===== 用户界面事件 =====
   goHome = () => { $router.push('index') }
 
   onOpen = async () => {
@@ -298,6 +477,8 @@
       await openPath(f.path)
     } catch (e) { status_text = '打开失败：' + String((e && e.message) || e) }
   }
+
+  onRetry = () => { if (file_path) return openPath(file_path) }
 
   onSave = async () => {
     try { await saveNow() } catch (e) { status_text = '保存失败：' + String((e && e.message) || e) }
@@ -315,7 +496,7 @@
           return await openPath(path)
         } },
       { name: 'status', desc: '页面与文档状态（未就绪时也可调用）',
-        handler: async () => ({ ok: true, ready, boot_err, path: file_path, is_new, kind: file_path ? (extOf(file_path) === '.csv' ? 'csv' : 'xlsx') : '', status: status_text }) },
+        handler: async () => ({ ok: true, ready, loading, loading_stage, boot_err, path: file_path, is_new, kind: file_path ? (extOf(file_path) === '.csv' ? 'csv' : 'xlsx') : '', status: status_text }) },
       { name: 'diag', desc: '调试：页面关键诊断信息（上次选择器返回/上次读取形态）',
         handler: async () => ({ ok: true, ready, boot_err, path: file_path, is_new, status: status_text, last_pick, last_diag }) },
       { name: 'read_range', desc: '读取活动工作表范围的值与公式',
@@ -366,11 +547,7 @@
     ],
   }
 
-  // ===== 路由参数（单值 query.url；new=1 = 新建模式）=====
-  // 注意：本页路由 /skills/cloud/{skill_id}/excel 的通配段会把 "excel" 落到
-  // $router.params.path，那不是文件参数——只认 query.url。
-  // 路径形态判定统一走 fs_paths.js：/fs 引用、cloud/page 树路径、任意形态的
-  // host 段都接受（解码与端校验交给 $fs），不再自写首段排除规则。
+  // ===== 路由参数 =====
   const routeTask = () => parseRouteTask(($router.query && $router.query.url) ? $router.query : null)
   applyRoute = async () => {
     const task = routeTask()
@@ -378,9 +555,12 @@
     const key = makeRouteKey(task)
     if (key === _last_route) return
     _last_route = key
-    const seq = ++_route_seq
-    try { await openPath(task.path, {newFile: task.newFile}) }
-    catch (error) { if (seq === _route_seq) _last_route = '' }
+    try {
+      const res = await openPath(task.path, {newFile: task.newFile})
+      if (res && res.stale) _last_route = ''
+    } catch (error) {
+      _last_route = ''
+    }
   }
 </script>
 <script>
@@ -390,7 +570,6 @@
   applyRoute()
 </script>
 <script dispose>
-  // 页面销毁：释放 Univer 实例（页面缓存复用时不触发）
   try { if (univerRef && typeof univerRef.dispose === 'function') univerRef.dispose() } catch (e) { /* 忽略 */ }
 </script>
 

@@ -56,15 +56,29 @@
     cursor: pointer;
   }
 
-  button:disabled {
+  button:disabled,
+  select:disabled {
     opacity: .35;
     cursor: default;
   }
 
-  button:focus-visible,
-  input:focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 2px;
+  .profile-select {
+    flex: none;
+    height: 28px;
+    padding: 0 6px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-color);
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  button:focus,
+  input:focus,
+  select:focus {
+    outline: none;
   }
 
   .icon-button {
@@ -512,6 +526,17 @@
       <span v-if="fps">{{fps}} fps</span>
       <span v-if="inputMs" class="live-delay">{{inputMs}} ms</span>
     </span>
+    <select class="profile-select" v:value="castProfile" @change="changeProfile($event.target.value)"
+      :disabled="!streamOpen || !selected()" :title="$t('browser.cast_profile')"
+      :aria-label="$t('browser.cast_profile')">
+      <option value="saver">{{$t('browser.profile_saver')}}</option>
+      <option value="balanced">{{$t('browser.profile_balanced')}}</option>
+      <option value="sharp">{{$t('browser.profile_sharp')}}</option>
+    </select>
+    <button class="icon-button" @click="copyDiagnostics" :disabled="!selectedDevice()"
+      :title="$t('browser.copy_diagnostics')" :aria-label="$t('browser.copy_diagnostics')">
+      <i class="fa-solid fa-stethoscope" aria-hidden="true"></i>
+    </button>
     <button class="icon-button new-tab" v-if="selectedDevice()" @click="createWindow(selectedDevice().id)"
       :disabled="busy" :title="$t('browser.new_tab')" :aria-label="$t('browser.new_tab')">
       <i class="fa-solid fa-plus" aria-hidden="true"></i>
@@ -623,6 +648,8 @@
   status = ''
   fps = 0
   inputMs = 0
+  castProfile = 'balanced'
+  streamOpen = false
 
   addressFocused = false
   let lastStatus = ''
@@ -640,6 +667,7 @@
       case 'send_failed': return $t('browser.send_failed')
       case 'decode_failed': return detail ? `${$t('browser.decode_failed')}: ${detail}` : $t('browser.decode_failed')
       case 'input_failed': return detail ? `${$t('browser.input_failed')}: ${detail}` : $t('browser.input_failed')
+      case 'input_dropped_congested': return $t('browser.input_dropped_congested')
       case 'device_error': return detail ? `${$t('browser.device_error')}: ${detail}` : $t('browser.device_error')
       case 'device_not_ready': return $t('browser.device_not_ready')
       default: return raw
@@ -670,6 +698,8 @@
     status = state.status
     fps = state.fps || 0
     inputMs = state.inputMs || 0
+    castProfile = state.profile || 'balanced'
+    streamOpen = !!state.streamOpen
   }
 
   session = new BrowserSession($hosts, state => {
@@ -705,6 +735,18 @@
   createWindow = hostId => session.createPage(hostId || selectedHostId)
   closeWindow = (hostId, pageId) => session.closePage(hostId, pageId)
   answerDialog = accept => session.answerDialog(accept)
+  changeProfile = profile => {
+    if (!session.setProfile(profile)) castProfile = session.state.profile || 'balanced'
+  }
+  copyDiagnostics = async () => {
+    try {
+      const text = await session.diagnosticReport()
+      await navigator.clipboard.writeText(text)
+      $message.success($t('browser.diag_copied'))
+    } catch (error) {
+      $message.warning($t('browser.diag_copy_failed'))
+    }
+  }
   retryDevices = () => {
     if (selectedHostId && !session.connection()) return $refs.hostConnector?.$data.connect(selectedHostId)
     return session.refresh({ retryFailed: true })

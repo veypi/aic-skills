@@ -43,6 +43,8 @@ type service struct {
 	castStatStarved       int                         // 自检：停止喂帧的订阅者数（不确认）
 	castStatAckRTT        int64                       // 自检：页面确认往返的总耗时（纳秒）
 	castStatAckRTTSamples int                         // 自检：往返耗时样本数
+	castProfile           string                      // 当前画质档位：saver / balanced / sharp
+	castSpec              castProfileSpec             // 当前画质参数（初始可被 env 覆盖）
 
 	// 视口尺寸缓存：鼠标事件要拿视口尺寸换算坐标，而滚动时每秒上百个事件，
 	// 每个事件都发一次 CDP 去问视口会把输入管道堵住（滚动卡顿）。视口只会在
@@ -62,7 +64,10 @@ type pendingDialog struct {
 	DefaultPrompt string `json:"defaultPrompt"`
 }
 
-func newService(opts launchOptions) *service { return &service{opts: opts} }
+func newService(opts launchOptions) *service {
+	name, spec := initialCastProfile()
+	return &service{opts: opts, castProfile: name, castSpec: spec}
+}
 
 // setDialog 记录（清除）当前挂起的对话框。
 func (s *service) setDialog(dialog *pendingDialog) {
@@ -126,7 +131,7 @@ func (s *service) server() *mcp.Server {
 	}, s.toolScreenshot)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "cast_stats",
-		Description: "Report current screen-stream state: bound session, screencast session, subscriber count, frames received from Chrome, frames written to subscribers, and subscribers that stopped being fed frames because they never confirmed.",
+		Description: "Read-only report of screen-stream state: bound session, screencast session, current quality profile (profile, quality, max_width, max_height), subscriber count, frame counters, average ack RTT (avg_ack_rtt_ms) and troubleshooting hints.",
 	}, s.toolCastStats)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "dialog_status",

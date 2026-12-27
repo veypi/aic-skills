@@ -22526,6 +22526,179 @@ init_buffer_inject();
 init_process_inject();
 
 // src/review-doc.js
+function bookmarkAttr(el, localName) {
+  return el.getAttributeNS(W_NS, localName) ?? el.getAttribute(`w:${localName}`);
+}
+function cleanupInternalBookmarksLinear(doc) {
+  const starts = Array.from(doc.getElementsByTagNameNS(W_NS, "bookmarkStart"));
+  const ends = Array.from(doc.getElementsByTagNameNS(W_NS, "bookmarkEnd"));
+  const idsToRemove = /* @__PURE__ */ new Set();
+  const byParent = /* @__PURE__ */ new Map();
+  const addRemoval = (node) => {
+    const parent = node.parentNode;
+    if (!parent) return;
+    let set = byParent.get(parent);
+    if (!set) {
+      set = /* @__PURE__ */ new Set();
+      byParent.set(parent, set);
+    }
+    set.add(node);
+  };
+  for (const s of starts) {
+    const name = bookmarkAttr(s, "name") ?? "";
+    if (name.startsWith("_bk_") || name.startsWith("edit-")) {
+      const id = bookmarkAttr(s, "id") ?? "";
+      if (id) idsToRemove.add(id);
+      addRemoval(s);
+    }
+  }
+  for (const e of ends) {
+    const id = bookmarkAttr(e, "id") ?? "";
+    if (id && idsToRemove.has(id)) addRemoval(e);
+  }
+  for (const [parent, removeSet] of byParent) {
+    const keep = [];
+    const removed = [];
+    for (let n = parent.firstChild; n; n = n.nextSibling) {
+      if (removeSet.has(n)) removed.push(n);
+      else keep.push(n);
+    }
+    parent.firstChild = keep.length ? keep[0] : null;
+    parent.lastChild = keep.length ? keep[keep.length - 1] : null;
+    for (let i = 0; i < keep.length; i++) {
+      const nd = keep[i];
+      nd.parentNode = parent;
+      nd.previousSibling = i > 0 ? keep[i - 1] : null;
+      nd.nextSibling = i + 1 < keep.length ? keep[i + 1] : null;
+    }
+    for (const nd of removed) {
+      nd.parentNode = null;
+      nd.previousSibling = null;
+      nd.nextSibling = null;
+    }
+    const cn = parent.childNodes;
+    const oldLen = cn.length;
+    for (let i = 0; i < keep.length; i++) cn[i] = keep[i];
+    cn.length = keep.length;
+    for (let i = keep.length; i < oldLen; i++) delete cn[i];
+  }
+  if (byParent.size > 0 && typeof doc._inc === "number") doc._inc++;
+  return idsToRemove.size;
+}
+var W14_NS2 = "http://schemas.microsoft.com/office/word/2010/wordml";
+function sha122(input) {
+  return createHash("sha1").update(input).digest("hex").slice(0, 12);
+}
+function normalizeBookmarkText(value) {
+  return (value ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+}
+function bookmarkParaIdW14(p) {
+  const namespaced = p.getAttributeNS(W14_NS2, "paraId");
+  if (namespaced) return namespaced.toLowerCase();
+  const prefixed = p.getAttribute("w14:paraId");
+  if (prefixed) return prefixed.toLowerCase();
+  const plain = p.getAttribute("paraId");
+  return plain ? plain.toLowerCase() : null;
+}
+function ancestorSignature2(p) {
+  const parts = [];
+  let cur = p.parentElement;
+  while (cur) {
+    parts.push(cur.localName ?? cur.nodeName);
+    if (cur.namespaceURI === W_NS && (cur.localName === "body" || cur.localName === "document")) break;
+    cur = cur.parentElement;
+  }
+  return parts.join("/");
+}
+function paragraphBookmarkSeed(paragraph, prevText, nextText) {
+  const intrinsic = bookmarkParaIdW14(paragraph);
+  if (intrinsic) return `intrinsic:w14:${intrinsic}`;
+  return `fallback:text=${normalizeBookmarkText(getParagraphText(paragraph))}|prev=${normalizeBookmarkText(prevText)}|next=${normalizeBookmarkText(nextText)}|ancestors=${ancestorSignature2(paragraph)}`;
+}
+function deriveParagraphBookmarkName(seed, usedNames, cursorMap) {
+  let attempt = cursorMap.get(seed) || 0;
+  while (attempt < 1e7) {
+    const salt = attempt === 0 ? "" : `|salt:${attempt}`;
+    const candidate = `_bk_${sha122(`${seed}${salt}`)}`;
+    if (!usedNames.has(candidate)) {
+      usedNames.add(candidate);
+      cursorMap.set(seed, attempt + 1);
+      return candidate;
+    }
+    attempt += 1;
+  }
+  throw new Error("Unable to allocate deterministic _bk_ bookmark name");
+}
+function insertParagraphBookmarksLinear(dom) {
+  const W_P2 = "p";
+  const paragraphs = Array.from(dom.getElementsByTagNameNS(W_NS, W_P2));
+  if (paragraphs.length === 0) return { indexedParagraphs: 0 };
+  const usedNames = /* @__PURE__ */ new Set();
+  let maxNumeric = 0;
+  const existingStarts = Array.from(dom.getElementsByTagNameNS(W_NS, "bookmarkStart"));
+  for (const s of existingStarts) {
+    const name = s.getAttributeNS(W_NS, "name") || s.getAttribute("w:name");
+    if (name && name.startsWith("_bk_")) usedNames.add(name);
+    const rawId = s.getAttributeNS(W_NS, "id") || s.getAttribute("w:id");
+    const val = rawId ? Number.parseInt(rawId, 10) : NaN;
+    if (!Number.isNaN(val) && val > maxNumeric) maxNumeric = val;
+  }
+  const texts = paragraphs.map((p) => getParagraphText(p));
+  const cursorMap = /* @__PURE__ */ new Map();
+  const byParent = /* @__PURE__ */ new Map();
+  for (let i = 0; i < paragraphs.length; i++) {
+    const p = paragraphs[i];
+    if (getParagraphBookmarkId(p)) continue;
+    const parent = p.parentNode;
+    if (!parent) continue;
+    const numericId = ++maxNumeric;
+    const seed = paragraphBookmarkSeed(
+      p,
+      i > 0 ? texts[i - 1] : "",
+      i + 1 < paragraphs.length ? texts[i + 1] : ""
+    );
+    const name = deriveParagraphBookmarkName(seed, usedNames, cursorMap);
+    const start = dom.createElementNS(W_NS, "w:bookmarkStart");
+    start.setAttributeNS(W_NS, "w:id", String(numericId));
+    start.setAttributeNS(W_NS, "w:name", name);
+    const end = dom.createElementNS(W_NS, "w:bookmarkEnd");
+    end.setAttributeNS(W_NS, "w:id", String(numericId));
+    let map = byParent.get(parent);
+    if (!map) {
+      map = /* @__PURE__ */ new Map();
+      byParent.set(parent, map);
+    }
+    map.set(p, { start, end });
+  }
+  if (byParent.size > 0) {
+    for (const [parent, map] of byParent) {
+      const original = [];
+      for (let n = parent.firstChild; n; n = n.nextSibling) original.push(n);
+      const out = [];
+      for (let i = 0; i < original.length; i++) {
+        const node = original[i];
+        const pair = map.get(node);
+        if (pair) out.push(pair.start, node, pair.end);
+        else out.push(node);
+      }
+      parent.firstChild = out.length ? out[0] : null;
+      parent.lastChild = out.length ? out[out.length - 1] : null;
+      for (let i = 0; i < out.length; i++) {
+        const nd = out[i];
+        nd.parentNode = parent;
+        nd.previousSibling = i > 0 ? out[i - 1] : null;
+        nd.nextSibling = i + 1 < out.length ? out[i + 1] : null;
+      }
+      const cn = parent.childNodes;
+      const oldLen = cn.length;
+      for (let i = 0; i < out.length; i++) cn[i] = out[i];
+      cn.length = out.length;
+      for (let i = out.length; i < oldLen; i++) delete cn[i];
+    }
+    if (typeof dom._inc === "number") dom._inc++;
+  }
+  return { indexedParagraphs: paragraphs.length };
+}
 var RENDER_MARK_PREFIX = "_aicpm_";
 var RENDER_MARK_FALLBACK_PREFIX = "_aicpmx_";
 var XML_NS = "http://www.w3.org/XML/1998/namespace";
@@ -22877,7 +23050,9 @@ var ReviewDoc = class {
   async load(bytes) {
     this.doc = await DocxDocument.load(bytes);
     const norm = this.doc.normalize();
-    const bm = this.doc.insertParagraphBookmarks("review-wb");
+    const bmRes = insertParagraphBookmarksLinear(this.doc.documentXml);
+    if (bmRes.indexedParagraphs > 0) this.doc.dirty = true;
+    const bm = { paragraphCount: bmRes.indexedParagraphs };
     this._idState = createRevisionIdState(maxRevisionId(this.doc.documentXml) + 1);
     this.revisionCtxs.clear();
     this.log = [];
@@ -22976,6 +23151,15 @@ var ReviewDoc = class {
     const dom = this.doc.documentXml;
     const ps = Array.from(dom.getElementsByTagNameNS(W_NS, "p"));
     return ps.map((p) => ({ id: getParagraphBookmarkId(p) || null, text: getParagraphText(p) }));
+  }
+  /**
+   * 只取段落书签 id 列表（不抽取段落文本）：渲染映射与审阅队列序号映射用，
+   * 避免每次全量渲染/刷新都遍历拼接全文文本。
+   */
+  readParagraphIdList() {
+    const dom = this.doc.documentXml;
+    const ps = Array.from(dom.getElementsByTagNameNS(W_NS, "p"));
+    return ps.map((p) => getParagraphBookmarkId(p) || null);
   }
   /**
    * 全量段落（含空段）分页读取——供 read_text --empty / --offset / --limit 使用。
@@ -23666,10 +23850,21 @@ var ReviewDoc = class {
    */
   async toRenderBytes() {
     const marks = this._injectRenderMarks();
+    const zipPkg = this.doc.zip;
+    const originalToBuffer = zipPkg.toBuffer;
     try {
+      zipPkg.toBuffer = async () => {
+        for (const file of Object.values(zipPkg.zip.files)) {
+          if (file.dir) delete zipPkg.zip.files[file.name];
+        }
+        return zipPkg.zip.generateAsync({ type: "uint8array", compression: "STORE" });
+      };
       const out = await this.doc.toBuffer({ cleanBookmarks: false });
-      return out.buffer;
+      const data = out.buffer;
+      if (data instanceof ArrayBuffer) return data;
+      return data.byteOffset === 0 && data.byteLength === data.buffer.byteLength ? data.buffer : data.slice().buffer;
     } finally {
+      zipPkg.toBuffer = originalToBuffer;
       this._removeRenderMarks(marks);
     }
   }
@@ -24001,8 +24196,20 @@ var ReviewDoc = class {
   /** 导出 docx 字节（默认清理内部书签；顺带清理残留的渲染标记） */
   async toBytes(opts) {
     this._cleanStrayRenderMarks();
-    const out = await this.doc.toBuffer(Object.assign({ cleanBookmarks: true }, opts));
-    return out.buffer;
+    if (opts && (opts.cleanBookmarks === false || opts.minimalReserialization || opts.preserveOriginalBookmarks)) {
+      const fallback = await this.doc.toBuffer(Object.assign({ cleanBookmarks: true }, opts));
+      return fallback.buffer;
+    }
+    const zipPkg = this.doc.zip;
+    const xmlWithBookmarks = serializeXml(this.doc.documentXml);
+    zipPkg.writeText("word/document.xml", xmlWithBookmarks);
+    const cloned = parseXml(xmlWithBookmarks);
+    cleanupInternalBookmarksLinear(cloned);
+    const cleanedXml = serializeXml(cloned);
+    zipPkg.writeText("word/document.xml", cleanedXml);
+    const buffer = await zipPkg.toBuffer();
+    zipPkg.writeText("word/document.xml", xmlWithBookmarks);
+    return buffer;
   }
 };
 
@@ -28014,12 +28221,46 @@ var DocxReviewView = class {
     this.container = container;
     this.opts = Object.assign({ revisionRendering: true }, opts);
     this._paraIdMap = [];
+    this._paraById = /* @__PURE__ */ new Map();
+    this._selectedEl = null;
     this._onPick = null;
     this._flashTimer = 0;
+    this._onDelegatedClick = (e) => {
+      const target = e.target;
+      const p = target && target.closest ? target.closest("p[data-para-id]") : null;
+      if (!p || !this.container.contains(p)) return;
+      const id = p.getAttribute("data-para-id");
+      if (!id) return;
+      this._highlight(id);
+      if (this._onPick) this._onPick(id);
+    };
+    this.container.addEventListener("click", this._onDelegatedClick);
   }
   /** 点击选取回调：(paragraphId) => void */
   onPick(fn) {
     this._onPick = fn;
+  }
+  /** 释放监听与图片 Blob URL（页面销毁时调用） */
+  destroy() {
+    clearTimeout(this._flashTimer);
+    this.container.removeEventListener("click", this._onDelegatedClick);
+    this._revokeBlobUrls();
+    this._paraIdMap = [];
+    this._paraById.clear();
+    this._selectedEl = null;
+  }
+  _revokeBlobUrls() {
+    if (typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
+    const imgs = this.container.querySelectorAll('img[src^="blob:"]');
+    for (const img of imgs) {
+      const src = img.getAttribute("src");
+      if (src) {
+        try {
+          URL.revokeObjectURL(src);
+        } catch (_) {
+        }
+      }
+    }
   }
   /**
    * 渲染 docx 字节。
@@ -28027,7 +28268,7 @@ var DocxReviewView = class {
    * 一次性换入 —— 渲染期间旧内容保持可见（无清空/白屏过程）；
    * 换入后恢复原滚动位置（以视口锚点段落计），或聚焦到指定段落。
    * @param {Uint8Array|ArrayBuffer|Blob} bytes 渲染字节（应来自 ReviewDoc.toRenderBytes()，含段落定位标记）
-   * @param {{paragraphs?: Array<{id:string|null}>}} [ctx] 全量段落列表（文档序，用于建立精确映射）
+   * @param {{paragraphs?: Array<string|{id:string|null}>}} [ctx] 全量段落 id 列表（文档序，支持 string 或 {id}）
    * @param {{focus?: string|string[]}} [opts] focus：渲染后滚动+高亮到该段落（本次编辑位置）
    * @returns {Promise<{focusedId: string|null}>}
    */
@@ -28045,7 +28286,7 @@ var DocxReviewView = class {
         renderComments: this.opts.revisionRendering,
         renderFootnotes: true,
         renderEndnotes: true,
-        useBase64URL: true,
+        useBase64URL: false,
         ignoreLastRenderedPageBreak: false
       });
     } catch (e) {
@@ -28053,6 +28294,7 @@ var DocxReviewView = class {
       throw e;
     }
     const anchor = this._captureScrollAnchor();
+    this._revokeBlobUrls();
     const frag = document.createDocumentFragment();
     while (staging.firstChild) frag.appendChild(staging.firstChild);
     container.replaceChildren(frag);
@@ -28068,17 +28310,26 @@ var DocxReviewView = class {
     if (!focusedId) this._restoreScroll(anchor);
     return { focusedId };
   }
-  /** 可视锚点：视口内第一个段落的 id + 相对容器顶偏移（用于换入后恢复滚动位置） */
+  /** 可视锚点：视口内第一个段落的 id + 相对容器顶偏移（二分查找，避免逐段 getBoundingClientRect） */
   _captureScrollAnchor() {
     const c = this.container;
     if (!c.isConnected) return null;
     const cr = c.getBoundingClientRect();
-    if (cr.height <= 0) return null;
-    for (const { id, el } of this._paraIdMap) {
-      const r = el.getBoundingClientRect();
-      if (r.bottom > cr.top + 1) return { id, offset: r.top - cr.top };
+    if (cr.height <= 0 || !this._paraIdMap.length) return null;
+    let lo = 0, hi = this._paraIdMap.length - 1, ans = -1;
+    while (lo <= hi) {
+      const mid = lo + hi >> 1;
+      const r = this._paraIdMap[mid].el.getBoundingClientRect();
+      if (r.bottom > cr.top + 1) {
+        ans = mid;
+        hi = mid - 1;
+      } else {
+        lo = mid + 1;
+      }
     }
-    return null;
+    if (ans < 0) return null;
+    const hit = this._paraIdMap[ans];
+    return { id: hit.id, offset: hit.el.getBoundingClientRect().top - cr.top };
   }
   /** 恢复滚动位置到锚点段落（找不到锚点时回到顶部）；返回是否恢复成功 */
   _restoreScroll(anchor) {
@@ -28087,27 +28338,27 @@ var DocxReviewView = class {
       c.scrollTop = 0;
       return false;
     }
-    const hit = this._paraIdMap.find((x) => x.id === anchor.id);
-    if (!hit) {
+    const el = this._paraById.get(anchor.id);
+    if (!el) {
       c.scrollTop = 0;
       return false;
     }
     const cr = c.getBoundingClientRect();
-    const r = hit.el.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
     c.scrollTop = Math.max(0, c.scrollTop + (r.top - cr.top) - anchor.offset);
     return true;
   }
   /** 聚焦段落：滚动到视口中部（瞬时）+ 高亮选中 + 短闪提示；可定位时返回 true */
   focusOn(paragraphId) {
-    const hit = this._paraIdMap.find((x) => x.id === paragraphId);
-    if (!hit) return false;
+    const el = this._paraById.get(paragraphId);
+    if (!el) return false;
     const c = this.container;
     const cr = c.getBoundingClientRect();
-    const r = hit.el.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
     const half = Math.max(0, (c.clientHeight - r.height) / 2);
     c.scrollTop = Math.max(0, c.scrollTop + (r.top - cr.top) - half);
     this._highlight(paragraphId);
-    this._flash(hit.el);
+    this._flash(el);
     return true;
   }
   /** 短闪提示（1.8s 后自动移除；样式由宿主页面定义 .para-flash） */
@@ -28123,34 +28374,30 @@ var DocxReviewView = class {
   }
   /**
    * 建立「渲染 DOM 段落 → 引擎段落」精确映射。
-   * 引擎在渲染字节里为每个段落注入了 _aicpm_N 定位标记（bookmarkStart），
-   * docx-preview 会把它渲染成 <span id="_aicpm_N">；据此把最近的 <p> 与
-   * 全量段落列表的第 N 项（含空段落与表格内段落）绑定。
-   * 不做任何顺序猜配——标记缺失时宁可留空，避免错位。
-   * @param {Array<{id:string|null}>} allParas 全量段落（文档序，与标记序号一致）
+   * 支持 allParas 元素为 id 字符串或 {id} 对象；监听器走容器事件委托。
    */
   _attachParagraphIds(allParas) {
     this._paraIdMap = [];
+    this._paraById = /* @__PURE__ */ new Map();
+    this._selectedEl = null;
     const spans = this.container.querySelectorAll('span[id^="_aicpm"]');
     for (const span of spans) {
       const m = /_(\d+)$/.exec(span.id || "");
       if (!m) continue;
-      const para = allParas[Number(m[1])];
+      const entry = allParas[Number(m[1])];
+      const id = typeof entry === "string" ? entry : entry && entry.id;
       const p = span.closest("p");
-      if (!para || !para.id || !p || p.hasAttribute("data-para-id")) continue;
-      p.setAttribute("data-para-id", para.id);
-      this._paraIdMap.push({ id: para.id, el: p });
+      if (!id || !p || p.hasAttribute("data-para-id")) continue;
+      p.setAttribute("data-para-id", id);
       p.style.cursor = "text";
-      p.addEventListener("click", () => {
-        this._highlight(para.id);
-        if (this._onPick) this._onPick(para.id);
-      });
+      this._paraIdMap.push({ id, el: p });
+      if (!this._paraById.has(id)) this._paraById.set(id, p);
     }
   }
   _highlight(paragraphId) {
-    for (const { el } of this._paraIdMap) el.classList.remove("para-selected");
-    const hit = this._paraIdMap.find((x) => x.id === paragraphId);
-    if (hit) hit.el.classList.add("para-selected");
+    if (this._selectedEl) this._selectedEl.classList.remove("para-selected");
+    this._selectedEl = this._paraById.get(paragraphId) || null;
+    if (this._selectedEl) this._selectedEl.classList.add("para-selected");
   }
   /** 高亮指定段落（外部调用） */
   highlight(paragraphId) {
@@ -28158,8 +28405,8 @@ var DocxReviewView = class {
   }
   /** 滚动到指定段落 */
   scrollTo(paragraphId) {
-    const hit = this._paraIdMap.find((x) => x.id === paragraphId);
-    if (hit) hit.el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const el = this._paraById.get(paragraphId);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
   }
   /**
    * 读取当前浏览器选区并映射回（段落 id + 字符范围）。
@@ -28195,24 +28442,39 @@ function createDocxReview({ container, revisionRendering = true }) {
   const view = new DocxReviewView(container, { revisionRendering });
   let _chain = Promise.resolve();
   let _latestGen = 0;
+  function yieldTask() {
+    return new Promise((resolve2) => setTimeout(resolve2, 0));
+  }
   function refresh(opts = {}) {
     if (!doc.loaded) return Promise.resolve();
     const gen = ++_latestGen;
+    const alive = () => !opts.shouldContinue || opts.shouldContinue();
+    const stage = (name) => {
+      if (typeof opts.onStage === "function") opts.onStage(name);
+    };
     const next = _chain.then(async () => {
-      if (!doc.loaded) return null;
-      if (gen !== _latestGen) return null;
-      const focus = opts && opts.focus != null ? opts.focus : doc.consumeTouched();
+      if (!doc.loaded || gen !== _latestGen || !alive()) return null;
+      stage("serialize");
+      await yieldTask();
+      if (gen !== _latestGen || !alive()) return null;
       const bytes = await doc.toRenderBytes();
-      return view.render(bytes, { paragraphs: doc.readAllParagraphs() }, { focus });
+      stage("render");
+      await yieldTask();
+      if (!doc.loaded || gen !== _latestGen || !alive()) return null;
+      const focus = opts && opts.focus != null ? opts.focus : doc.consumeTouched();
+      return view.render(bytes, { paragraphs: doc.readParagraphIdList() }, { focus });
     });
     _chain = next.then(() => {
     }, () => {
     });
     return next;
   }
-  async function loadBytes(bytes) {
+  async function loadBytes(bytes, opts = {}) {
+    if (typeof opts.onStage === "function") opts.onStage("parse");
+    await yieldTask();
     const info = await doc.load(bytes);
-    await refresh();
+    if (opts.shouldContinue && !opts.shouldContinue()) return info;
+    await refresh(opts);
     return info;
   }
   async function exportBytes() {
@@ -28223,7 +28485,8 @@ function createDocxReview({ container, revisionRendering = true }) {
 export {
   DocxReviewView,
   ReviewDoc,
-  createDocxReview
+  createDocxReview,
+  insertParagraphBookmarksLinear
 };
 /*! Bundled license information:
 
