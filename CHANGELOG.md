@@ -4,6 +4,13 @@
 
 两个版本面：**模块版本**（本文件 / tag `vX.Y.Z`，Go 依赖面）与**技能版本**（各 `SKILL.md` frontmatter 的 `version:`，进入 `skills.builtin` 指纹）。日常内容修改不 bump；用户决定发布时统一 bump 受影响技能版本以触发自动定版。事件执行时无条件整包覆盖，不做版本大小比较；契约或结构变化 bump 模块版本。
 
+## 0.4.16 — 2026-12-27
+
+- **`cua` 原生采集、双向控制流与原生输入**：macOS 新增 `native/cua_sck.m`（ScreenCaptureKit + VideoToolbox H.264/HEVC 硬编、空闲保活、不并发调 `getShareableContent`），采集优先原生、回退 FFmpeg；新增 `control` 流（画质/显示器切换、多显示器与 Agent 虚拟屏选择/创建/回收、低延迟输入与断开重连）。macOS cgo 构建默认进程内 `CGEventPost` 原生直投（主/副屏鼠标、物理键位、快捷键与 Unicode/IME 文本，默认收起底部输入工具条），非原生或 `CUA_CAST_NATIVE_INPUT=0` 回退 CuaDriver MCP 并按驱动真实 `tools/list` schema 过滤参数（兼容 Windows 无 `post_action_wait`、`move_cursor` 无 `delivery_mode`）；键盘/文本回退走前台 `foreground`，Mac 键盘控 Windows 时 Command 映射 Ctrl、粘贴文本直投；修复跨设备切换时 `nativeInput` 残留与 `getDisplays` 在控制流就绪前拉空列表的问题。画质档位调整为 `saver` 30fps/3M/1280、`balanced` 60fps/6M/1920、`sharp` 60fps/10M/2560 HEVC，画质/显示器下拉禁止滚轮误切，防卡键 `release_input`。技能版本 `cua` 1.4.0 → 1.4.1。回归：`cua/src/...` Go 测试、`cua/ui` 51 项 node 测试、`vhtml check`。
+- **`browser` 画质档位与链路背压优化**：三档画质（`saver`/`balanced`/`sharp`）与流内 CONTROL 切档、多页面广播同步，滚轮/指针移动节流与拥塞丢弃提示，`cast_stats` 补档位/RTT/排障 hints 与「复制诊断」脱敏报告。技能版本 `browser` 1.2.16 → 1.2.17。
+- **`office_studio` 加载体验与 CSV 默认排版**：新增 `ui/load_ui.js`（流式模块下载进度、模块级共享加载、最新请求优先队列与让步刷新），Excel/CSV/Word 打开进度遮罩与阶段展示；CSV 默认表头样式/冻结首行/估算列宽等纯显示排版（不写入 CSV 文件，超安全上限显式报错）；Word 默认开启修订显示并补默认修订样式。技能版本 `office_studio` 1.0.12 → 1.0.13。
+- **表单 focus 外框清理**：`3d_maker`（1.0.3 → 1.0.4）、`design`（0.1.3 → 0.1.4）、`drawio`（1.1.1 → 1.1.2）、`ppt_studio`（1.0.9 → 1.0.10）统一移除表单/输入控件的浏览器默认 focus outline。
+
 ## 0.4.15 — 2026-12-27
 
 - **vhtml 手册与框架上游同步**：合并仓内版与技能版各自缺失的现行运行时契约、slot 校验辅助及 fragment 安全约束。`vhtml/SKILL.md` 现是 `../vhtml/ui/docs/SKILL.md` 的整文件发布镜像，frontmatter 也一致；发布时技能版本 `vhtml` 0.5.3 → 0.5.4。
