@@ -95,7 +95,15 @@ insert into items (user_id, title, qty) values ({{ctx.user_id}}, {{json.title}},
 const r = await $fetch('api/list')                                   // GET → {{query.*}} / {{ctx.*}}
 await $fetch('api/add', { method: 'POST', body: { title, qty } })    // POST body → {{json.*}}
 await $fetch('api/list', { params: { type: 'CPU', limit: 20 } })     // params → {{query.*}}
+
+// 原始请求体与二进制下载（$fetch 由包固定 env.js 提供）：
+await $fetch('api/import', { method: 'POST', rawBody: bytes })       // rawBody 原样作 body，不 JSON 序列化；Content-Type 需自己放 headers
+const buf = await $fetch('api/export', { responseAuto: true })       // 响应 Content-Type 为 application/octet-stream 时返回 Uint8Array
 ```
+
+- `params` 拼到 query（跳过 `null`/`undefined`，已有 query 或 `#hash` 也能正确拼接）；`body` 在非 GET 请求里自动 `JSON.stringify` 并补 `Content-Type: application/json`。传 `Uint8Array` / `Blob` / 原始字符串等用 `rawBody`（`rawBody` 优先于 `body`，平台不代设 Content-Type）。
+- `responseAuto: true` **只在**响应 `Content-Type` 为 `application/octet-stream` 时返回 `Uint8Array`；其它类型（如 JSON 或 `application/pdf`）仍走 `r.json()`，二进制接口若要前端拿 `Uint8Array` 需让响应带这个类型。
+- 非 2xx 抛 `Error`：带 `e.status`（HTTP 状态码）与 `e.code`（响应 JSON 的 `code`，无则 `undefined`），`message` 依次取 `d.message`、`d.error`（字符串或 `d.error.message`），都没有则 `HTTP <status>`。包内 `$fetch` 不做认证刷新重试（重试刷新是平台根壳专属）。
 
 **AI 的 page 通道**（同源 + cookie 身份自动携带）。此处的 `{url_prefix}` = `/skills/cloud/{skill_id}`：
 

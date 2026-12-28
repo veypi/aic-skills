@@ -243,7 +243,7 @@
         <div class="grow">
           <select class="pp-sel" :value="st.transition || 'morph'" @change="onSlideTrans">
             <option v-for="t in transitions" :value="t" :selected="(st.transition || 'morph') === t">{{
-              $t('tb.trans.' + t) }}</option>
+              $t('_tb.trans.' + t) }}</option>
           </select>
         </div>
       </div>
@@ -330,7 +330,7 @@
         <div class="grow">
           <select class="pp-sel" :value="fxVal('enter') || ''" @change="onFxEnter">
             <option value="">{{ $t('pn.fxNone') }}</option>
-            <option v-for="f in enters" :value="f" :selected="(fxVal('enter') || '') === f">{{ $t('pn.fx.' + f)
+            <option v-for="f in enters" :value="f" :selected="(fxVal('enter') || '') === f">{{ $t('_pn.fx.' + f)
               }}</option>
           </select>
         </div>
@@ -478,7 +478,7 @@
           <div class="grow">
             <select class="pp-sel" :value="sel().lineStart || 'none'" @change="onLineEnd('lineStart', $event)">
               <option v-for="e in lineEnds" :value="e" :selected="(sel().lineStart || 'none') === e">{{
-                $t('pn.le.' + e) }}</option>
+                $t('_pn.le.' + e) }}</option>
             </select>
           </div>
         </div>
@@ -487,7 +487,7 @@
           <div class="grow">
             <select class="pp-sel" :value="sel().lineEnd || 'none'" @change="onLineEnd('lineEnd', $event)">
               <option v-for="e in lineEnds" :value="e" :selected="(sel().lineEnd || 'none') === e">{{
-                $t('pn.le.' + e) }}</option>
+                $t('_pn.le.' + e) }}</option>
             </select>
           </div>
         </div>
@@ -537,7 +537,7 @@
         <label>{{ $t('pn.chartType') }}</label>
         <div class="grow">
           <select class="pp-sel" :value="chartType()" @change="onChartType">
-            <option v-for="t in chartTypes" :value="t" :selected="chartType() === t">{{ $t('pn.ct.' + t) }}
+            <option v-for="t in chartTypes" :value="t" :selected="chartType() === t">{{ $t('_pn.ct.' + t) }}
             </option>
           </select>
         </div>

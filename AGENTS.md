@@ -135,7 +135,8 @@ update `VERSION`, add the `CHANGELOG.md` section, commit, tag `vX.Y.Z`, push, th
   `main` takes no direct commits.
 - Release flow:
   1. Get the tests green on `dev` (`go test ./...`; for packages with UI also `vhtml check <pkg>/ui`
-     and the i18n scan)
+     and the i18n scan — `vhtml` is a built-in virtual command in cloud/host exec: embedded goja
+     checker, no Node required)
   2. Update the CHANGELOG version section, the package's `SKILL.md` frontmatter `version` and any
      affected docs
   3. Commit and push `dev`

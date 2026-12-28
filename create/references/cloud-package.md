@@ -148,6 +148,6 @@ grant fs /skills/{skill_id}
 ## 9. 验收
 
 - SKILL.md 可执行、引用完整（引用的文件都存在）。
-- 页面能打开，资源无 404；`vhtml check ui` 与 `vhtml i18n scan -ui ui` 通过；接口按用户隔离（换个账号看不到别人的数据）；设备批处理脚本实测过 Host/Pod 读写与失败停止。
+- 页面能打开，资源无 404；`vhtml check ui` 与 `vhtml i18n scan -ui ui` 通过（`vhtml` 是 cloud / host exec 的内建虚拟命令，无需本地编译或 Node）；接口按用户隔离（换个账号看不到别人的数据）；设备批处理脚本实测过 Host/Pod 读写与失败停止。
 - 包内没有二进制、构建产物、用户数据、密钥。
 - `description` 说清了"什么时候用"与"什么时候别用"。

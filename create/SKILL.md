@@ -1,6 +1,6 @@
 ---
 name: create
-version: 1.0.22
+version: 1.0.23
 nickname: create 技能包
 description: 创建或修改 AIC 扩展时使用——把需求拆成云端/界面/设备改动，覆盖技能包与数据、vhtml UI 与页面指令、Host/Pod 批量脚本、typed Profile、设备命令/服务及验收；平台自身代码开发或纯对话即可完成的任务不使用。
 keywords: [create, 扩展, 技能包, 界面, 档案, 规则, 设备, 命令, 服务, 模板, API, 批处理, 批量上传]
@@ -76,6 +76,8 @@ AIC 的扩展落在三个端上，每端有自己的持久化机制和交互协�
 - **界面**：**完整 HTML 文档**（片段会静默不挂载）；页面清单同步写进包根
   `manifest.json` 的 `ui.pages`；颜色字号一律用平台 token；
   窗口宽度用 `@container`（不是 `@media`）；要让 AI 操作页面就声明 `pageDesc.commands`。
+  按钮/输入框/卡片等纯外观控件可自由用原生 HTML + scoped CSS（推荐 `v-*` 但不强制，别靠 `body .x` 穿透改官方控件内部样式）；`$message`、设备连接器、文件选择等基础设施组件照常复用。
+  验收用的 `vhtml check ui` / `vhtml i18n scan -ui ui` 是 cloud / host exec 的**内建虚拟命令**（内嵌 goja 运行编译核，无需本地编译或 Node）；只读审计加 `--dry-run`。
   涉及文档、项目或素材存储时统一走 `$fs`，提供打开/新建/最近记录首页，不另建私有项目库；
   可见文案用 `$t` 并维护 `ui/langs.json`。
   要连设备就用平台公共组件 `<widgets-host-connector>` 与共享服务 `$hosts`，不自己写设备下拉框
@@ -119,7 +121,7 @@ AIC 的扩展落在三个端上，每端有自己的持久化机制和交互协�
 
 ## 4. 验收清单
 
-- **界面**：能打开；资源无 404；`vhtml check ui` 无 findings，`vhtml i18n scan -ui ui` 无缺失且未使用 `--autoremove`；亮/暗主题都正常；声明的页面命令能被 AI 调通；可见文案双语完整；路由资源在 `active` 中等幂装载（每次激活重读 path/query，一般页面不使用 `onChange`）；通知走平台 `$message`。正常打开、新建与切换不弹成功提示。多页静态设计阶段的所有导航都有已注册目标或占位页，占位页可返回首页；展示出来的主动作有本地可见结果，不是死按钮；复杂 UI 在接业务前取得用户对实际页面的确认。涉及设备时用平台公共组件 `<widgets-host-connector>` 或 `$hosts.openTools`，没有自造设备下拉框与在线判断。
+- **界面**：能打开；资源无 404；`vhtml check ui` 无 findings，`vhtml i18n scan -ui ui` 无缺失且未使用 `--autoremove`；亮/暗主题都正常；声明的页面命令能被 AI 调通；可见文案双语完整；路由资源在 `active` 中等幂装载（每次激活重读 path/query，一般页面不使用 `onChange`）；通知走平台 `$message`。正常打开、新建与切换不弹成功提示。多页静态设计阶段的所有导航都有已注册目标或占位页，占位页可返回首页；展示出来的主动作有本地可见结果，不是死按钮；复杂 UI 在接业务前取得用户对实际页面的确认。涉及设备时用平台公共组件 `<widgets-host-connector>` 或 `$hosts.openTools`，没有自造设备下拉框与在线判断。`vhtml` 是 cloud / host exec 的内建虚拟命令，直接调用即可（无需 `go run` / 装 Node）；对云端包路径 `vhtml check /skills/{id}/ui` 与 `vhtml i18n scan -ui /skills/{id}/ui --dry-run`（只报告不写回）。
 - **文件型 UI**：无文档时显示打开/新建/最近记录首页；文件可保存到用户选择的 `/fs` 位置；项目资源使用相对路径；移动或跨端复制后可重新打开。
 - **数据**：接口通；换账号看不到别人的数据；包内无真实用户数据；有批处理脚本时，Host/Pod 至少实测一次读写、一条失败即停和结果读回。
 - **档案**：`profile({action: 'inspect'})` 里 aliases/slots 在生效表；被拒项在 rejected 里可查；改 aliases/slots 后 reload 生效。
