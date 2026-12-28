@@ -7,6 +7,12 @@
   <style>
     body { height: 100%; display: flex; flex-direction: column; container-type: inline-size; }
     .bar { display: grid; grid-template-columns: 1fr auto; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); border-bottom: 1px solid var(--border-color); }
+    .field { min-width: 0; height: 34px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--bg-color-secondary); color: var(--text-color); font: inherit; font-size: var(--font-size-sm); outline: none; transition: border-color .15s, box-shadow .15s; }
+    .field:focus { border-color: var(--color-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 14%, transparent); }
+    .btn { height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-lg); background: var(--color-primary); color: var(--color-primary-text); font: inherit; font-size: var(--font-size-sm); font-weight: 500; cursor: pointer; transition: background .15s, transform .15s; }
+    .btn:hover { background: var(--color-primary-hover); }
+    .btn:active { transform: translateY(1px); }
+    .btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--color-primary) 45%, transparent); outline-offset: 2px; }
     .list { flex: 1; overflow: auto; padding: var(--spacing-sm) var(--spacing-md); }
     .item { display: flex; gap: var(--spacing-sm); align-items: center; padding: var(--spacing-sm); margin-bottom: var(--spacing-sm); }
     .item .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -15,9 +21,10 @@
   </style>
 </head>
 <body>
+  <!-- 纯外观控件用原生 HTML + scoped CSS；列表项里按需混用 v-card / v-btn -->
   <div class="bar">
-    <v-input v:value="title" :placeholder="$t('example.placeholder')" @keyup.enter="add()"></v-input>
-    <v-btn @click="add()">{{ $t('example.add') }}</v-btn>
+    <input class="field" v:value="title" :placeholder="$t('example.placeholder')" @keyup.enter="add()" />
+    <button class="btn" type="button" @click="add()">{{ $t('example.add') }}</button>
   </div>
   <div class="list">
     <div class="empty" v-if="!items.length">{{ $t('example.empty') }}</div>

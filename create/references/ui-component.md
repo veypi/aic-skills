@@ -100,8 +100,28 @@
 
 ## 4. 样式与官方组件
 
-**优先使用平台官方组件（vhtml 内置的 `/v` 组件库，如 `v-btn`、`v-input`、`v-card`、`v-table`、`v-tabs`、`v-dialog`、`$message`），不要重复造按钮、输入框、卡片、表格、标签页、弹窗或 toast。**
-开发前先查询当前平台的真实组件文档（不是凭记忆猜属性）：
+**组件分两类，别一刀切：**
+
+- **平台基础设施与复杂行为组件必须/优先复用**：通知与确认用 `$message`（不自造 toast）；设备连接用 `<widgets-host-connector>` / `$hosts`；文件读写与选择用 `$fs` / `<widgets-fs-picker>`。弹窗、复杂表格、标签页等交互重的场景（`v-dialog`、`v-table`、`v-tabs`）行为匹配时优先用。
+- **纯外观控件（按钮、输入框、卡片、标签等）是推荐使用官方组件，不是强制**：`<v-btn>`、`<v-input>`、`<v-card>` 可以用；当你要做自己的视觉风格（自定义按钮质感、搜索框、分段选择器、卡片层级等）时，**直接写原生 `<button>` / `<input>` / `<textarea>` 加本组件 scoped CSS 往往更干净**。不要为了"用了官方组件"去硬套默认外观，也不要靠穿透选择器去改它的内部样式。
+
+**为什么不推荐用穿透改官方控件外观**：`body .x` 在 vhtml 里不带 scope 限制，会命中宿主下**所有后代节点（含嵌套子组件）**，容易误伤别的组件；同时它依赖官方组件内部 DOM 结构与类名，内部改版就会失效。原生控件写在自己的模板里，普通类选择器就受 scoped 保护，`:hover` / `:focus-visible` / `:active` / `:disabled` 完全自己掌控：
+
+```html
+<style>
+  .field { height: 34px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--bg-color-secondary); color: var(--text-color); font: inherit; font-size: var(--font-size-sm); outline: none; }
+  .field:focus { border-color: var(--color-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 14%, transparent); }
+  .btn { height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-lg); background: var(--color-primary); color: var(--color-primary-text); font: inherit; font-size: var(--font-size-sm); font-weight: 500; cursor: pointer; }
+  .btn:hover { background: var(--color-primary-hover); }
+  .btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--color-primary) 45%, transparent); outline-offset: 2px; }
+</style>
+<input class="field" v:value="keyword" :placeholder="$t('demo.keyword')" />
+<button class="btn" type="button" @click="search()">{{ $t('demo.search') }}</button>
+```
+
+（上例 `<input>` 是普通原生标签，可以自闭合；只有 `<v-*>` / `<widgets-*>` / 自定义组件标签才必须写完整开闭标签。）
+
+需要确认官方组件或主题服务的真实用法时，查询当前平台文档（不是凭记忆猜属性）：
 
 ```sh
 # exec _host=cloud
@@ -113,8 +133,8 @@ curl /v/README.md | grep -n -A 30 '^## Button'
 
 文档包含组件清单、Props、Events、Slots、`$message` 和主题服务。常用标签包括 `<v-btn>`、
 `<v-input>`、`<v-form>`、`<v-card>`、`<v-tag>`、`<v-alert>`、`<v-table>`、`<v-tabs>`、
-`<v-dialog>`、`<v-dropdown>`；全局反馈直接用 `$message`。官方组件能满足结构或交互时，自定义
-CSS 只负责业务布局与少量外观调整；确有缺失再写本地组件，并沿用同一套 token 与状态规范。
+`<v-dialog>`、`<v-dropdown>`；全局反馈直接用 `$message`。使用官方组件时沿用同一套 token 与状态规范；
+自写原生控件时也沿用同一套 token（或配合 `:root[theme="dark"]` 做明暗适配），不要硬编码只有单一主题好看的色值。
 
 **平台还有一组全局公共组件**，标签前缀 `<widgets-*>`（`/widgets` 是全局别名，技能页面直接写
 标签即可，不要手拼 scoped 前缀）：`<widgets-host-connector>`（设备选择器）、
@@ -135,7 +155,7 @@ CSS 只负责业务布局与少量外观调整；确有缺失再写本地组件�
 - **body 只写布局**：`body { height: 100%; display: flex; flex-direction: column; container-type: inline-size; }`
 - **窗口宽度用 `@container`，不要用 `@media`**（窗口 ≠ 视口）。容器查询基于 `container-type` 建立的容器。嵌套窗口中的字号与控件尺度用 `cqw`/`clamp` 跟随容器，不用 `vw`。
 - 分隔线只服务真实对象边界；留白已经分组时不重复加线。固定设计尺寸的实样预览按容器等比缩放，不能用内部滚动条或文字裁切冒充缩略图。
-- 组件样式自动作用域化（只作用于本组件 DOM）；用 `body .x` 前缀可向下穿透到后代。
+- 组件样式自动作用域化（只作用于本组件 DOM）；`body .x` 前缀虽可向下穿透到后代，但不用于覆盖官方控件内部外观（原因见上文）。
 - 按钮：主操作实底 `--color-primary` + 文字 `--color-primary-text`；一般操作弱面
   `--bg-color-tertiary` + `1px --border-color`；危险操作用 `--color-danger`。
 - 图标用内联 SVG 或 emoji，不引外部图标字体。
@@ -153,6 +173,13 @@ CSS 只负责业务布局与少量外观调整；确有缺失再写本地组件�
 
 平台壳向页面注入这些共享服务（可直接用，也可经 `$mod` 读同名服务）：`$fs` `$auth` `$ai`
 `$hosts` `$os` `$skills` `$account` `$catalog` `$pageExec` `$message`。细节见 [materials.md](materials.md)。
+
+包模块还由平台固定 `env.js` 注入两个本地身份变量（模板与脚本里可直接写 `skill_id` / `skill_role`，也可显式写 `$mod.skill_id` / `$mod.skill_role`）：
+
+- `skill_id`：当前包的真实注册表 id（运行时按请求注入，fork / 换部署后自动是新 id，无需也不该硬编码）。
+- `skill_role`：当前用户的角色字符串，与 SQLx `{{ctx.user_role}}` 同值（空串 `''` = 普通用户；owner 关系行角色为 `'owner'`；自定义角色约定见 [cloud-data.md](cloud-data.md) §4）。
+
+两者只用于前端展示与条件显隐（例如按角色显示管理入口）；**授权门禁仍在服务端**（接口文件名 `@role` 段与 SQL `{{ctx.*}}`），前端变量不可作为唯一防线。调包内 API 仍写相对地址 `$fetch('api/xxx')`，不要拿 `skill_id` 手拼 URL。
 
 包内 API 用 `$fetch('api/xxx')`——相对地址会自动补上包服务前缀。普通 `fetch`（包括 `/xxx`）、
 模板 `<img src>`/`:src` 和 ESM import 都由运行时自动补 `$mod.scoped`，**不要再手拼，否则会变成
@@ -284,8 +311,22 @@ vhtml check ui
 vhtml i18n scan -ui ui
 ```
 
-从源码目录外用 Go CLI 运行、且提示找不到编译核时，先设置
-`VHTML_COMPILE_CORE=/absolute/path/to/vhtml/src/compile.js`；不要把“工具未运行”当成检查通过。
+从源码目录外用 Go CLI 运行时不需要任何额外环境：`check` 由内嵌的 goja 运行编译核，
+不再依赖 Node 或磁盘上的 `src/compile.js`（旧的 `VHTML_COMPILE_CORE` 约定已废）。
+在 cloud / host 的 exec 里 `vhtml` 是平台内建的虚拟命令，直接 `vhtml check ui` 即可
+（云端与设备端共用同一命令面，文件读写走沙箱 FS）。
+不要把“工具未运行”当成检查通过；`i18n scan/add` 会回写 langs.json，需要目标路径的写权限。
+
+对云端技能包按包路径检查（`/skills` 根不可列，按包逐个访问，只读即可）：
+
+```sh
+vhtml check /skills/{id}/ui
+vhtml i18n scan -ui /skills/{id}/ui --dry-run    # 只报告、不写回
+```
+
+`scan` 默认回写 `{ui}/langs.json`；包内翻译文件位置不统一（有的在包根、有的在 `ui/`），
+用 `-output` 显式指定。去掉 `--dry-run` 就是真写，需要 `grant fs /skills/{id}`；
+`--autoremove` 会删 key，先用 `--dry-run` 拿清单再决定。
 
 - 页面能打开，控制台无错误占位（挂载失败会显示红色 `[vhtml] ... failed`）。
 - 多页静态 mock 的每个导航目标都已登记且可打开，占位页能返回首页；所有展示出来的主动作都有本地可见结果。
