@@ -4,6 +4,14 @@
 
 两个版本面：**模块版本**（本文件 / tag `vX.Y.Z`，Go 依赖面）与**技能版本**（各 `SKILL.md` frontmatter 的 `version:`，进入 `skills.builtin` 指纹）。日常内容修改不 bump；用户决定发布时统一 bump 受影响技能版本以触发自动定版。事件执行时无条件整包覆盖，不做版本大小比较；契约或结构变化 bump 模块版本。
 
+## 0.4.17 — 2026-12-29
+
+- **`create` 原生控制与技能身份上下文手册补齐**：补桌面/移动端原生控件与包内 `skill_id` / `skill_role` 上下文说明，更新 `cloud-data`、`cloud-package`、`ui-component` 参考、模板与 `contract.test.mjs`；`create` 技能版本 1.0.22 → 1.0.23。
+- **`vhtml` 手册与框架上游同步**：补 `vhtml` 内建命令与工具面说明，与 `../vhtml/ui/docs/SKILL.md` 保持含 frontmatter 的整文件镜像（`cmp` 核对）；`vhtml` 技能版本 0.5.4 → 0.5.5（与上游 `ui/docs/SKILL.md` 同步）。
+- **`ppt_studio` 动态 i18n 键前缀与工具栏文案**：面板与工具栏下拉框的动态 `$t` 键改加 `_` 前缀（`_tb.trans.*`、`_pn.fx.*`、`_pn.le.*`、`_pn.ct.*`），避免 `i18n scan --autoremove` 误删；`ppt_studio` 技能版本 1.0.10 → 1.0.11。
+- **陈旧翻译清理**：`i18n scan` 清理未引用翻译键（`_` 前缀保留键不受影响），语言覆盖率复核 100%；同步递增技能版本：`browser` 1.2.17 → 1.2.18、`cua` 1.4.1 → 1.4.2、`design` 0.1.4 → 0.1.5、`play_with_ai` 1.0.10 → 1.0.11、`video_studio` 1.1.13 → 1.1.14（`create` 与 `ppt_studio` 的 `langs.json` 清理见上方对应条目）。
+- **`AGENTS.md` 校验流程更新**：明确发布前 `vhtml check` 走 cloud/host exec 内建虚拟命令（内嵌 goja，无需 Node）。
+
 ## 0.4.16 — 2026-12-27
 
 - **`cua` 原生采集、双向控制流与原生输入**：macOS 新增 `native/cua_sck.m`（ScreenCaptureKit + VideoToolbox H.264/HEVC 硬编、空闲保活、不并发调 `getShareableContent`），采集优先原生、回退 FFmpeg；新增 `control` 流（画质/显示器切换、多显示器与 Agent 虚拟屏选择/创建/回收、低延迟输入与断开重连）。macOS cgo 构建默认进程内 `CGEventPost` 原生直投（主/副屏鼠标、物理键位、快捷键与 Unicode/IME 文本，默认收起底部输入工具条），非原生或 `CUA_CAST_NATIVE_INPUT=0` 回退 CuaDriver MCP 并按驱动真实 `tools/list` schema 过滤参数（兼容 Windows 无 `post_action_wait`、`move_cursor` 无 `delivery_mode`）；键盘/文本回退走前台 `foreground`，Mac 键盘控 Windows 时 Command 映射 Ctrl、粘贴文本直投；修复跨设备切换时 `nativeInput` 残留与 `getDisplays` 在控制流就绪前拉空列表的问题。画质档位调整为 `saver` 30fps/3M/1280、`balanced` 60fps/6M/1920、`sharp` 60fps/10M/2560 HEVC，画质/显示器下拉禁止滚轮误切，防卡键 `release_input`。技能版本 `cua` 1.4.0 → 1.4.1。回归：`cua/src/...` Go 测试、`cua/ui` 51 项 node 测试、`vhtml check`。
