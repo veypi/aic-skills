@@ -167,7 +167,7 @@ func TestInputDispatcherCoalescesMoveAndPreservesScrollTotal(t *testing.T) {
 	close(blockFirst)
 
 	deadline := time.After(2 * time.Second)
-	for d.len() > 0 || caller.count("scroll") < 1 || caller.count("move_cursor") < 2 {
+	for d.len() > 0 || caller.count("scroll") < 1 || caller.count("hover") < 2 {
 		select {
 		case <-deadline:
 			t.Fatalf("input did not drain: queue=%d calls=%+v", d.len(), caller.calls)
@@ -180,7 +180,7 @@ func TestInputDispatcherCoalescesMoveAndPreservesScrollTotal(t *testing.T) {
 	if lastMove["x"] != float64(119) {
 		t.Fatalf("merged move = %#v, want latest x=119", lastMove)
 	}
-	if got := caller.count("move_cursor"); got != 2 {
+	if got := caller.count("hover"); got != 2 {
 		t.Fatalf("move calls = %d, want exactly 2 (first in-flight + one coalesced)", got)
 	}
 	if got := caller.count("scroll"); got != 1 {
@@ -226,12 +226,44 @@ func TestInputActionMappingMatchesCuaDriverContract(t *testing.T) {
 	if _, hasScope := click["scope"]; hasScope {
 		t.Fatal("scope must not be combined with target")
 	}
+	if caller.calls[1].name != "press_key" {
+		t.Fatalf("hotkey fallback tool = %s, want press_key", caller.calls[1].name)
+	}
 	hotkey := caller.calls[1].args
 	if _, hasSession := hotkey["session"]; hasSession {
 		t.Fatal("hotkey args must not carry session across MCP connections")
 	}
-	if _, ok := hotkey["keys"]; !ok {
-		t.Fatalf("hotkey args = %#v", hotkey)
+	if hotkey["key"] != "c" || hotkey["modifiers"] == nil {
+		t.Fatalf("hotkey press_key args = %#v", hotkey)
+	}
+	if _, ok := hotkey["keys"]; ok {
+		t.Fatalf("legacy keys arg must not be sent to press_key: %#v", hotkey)
+	}
+
+	// 全量动作映射绝不产生上游 0.88.0 已删除的工具名。
+	removedTools := map[string]bool{"move_cursor": true, "hotkey": true, "double_click": true, "right_click": true}
+	caller2 := &fakeToolCaller{}
+	d2 := newInputDispatcher(caller2)
+	for _, ev := range []inputEvent{
+		{Action: "move", X: 1, Y: 2},
+		{Action: "click", X: 1, Y: 2},
+		{Action: "double_click", X: 1, Y: 2},
+		{Action: "drag", FromX: 1, FromY: 2, ToX: 3, ToY: 4},
+		{Action: "scroll", Direction: "down", Amount: 2},
+		{Action: "type_text", Text: "x"},
+		{Action: "press_key", Key: "enter"},
+		{Action: "hotkey", Keys: []string{"ctrl", "v"}},
+	} {
+		if err := d2.execute(context.Background(), ev, ""); err != nil {
+			t.Fatalf("execute %s: %v", ev.Action, err)
+		}
+	}
+	caller2.mu.Lock()
+	defer caller2.mu.Unlock()
+	for _, c := range caller2.calls {
+		if removedTools[c.name] {
+			t.Fatalf("removed CuaDriver 0.88.0 tool still called: %s", c.name)
+		}
 	}
 }
 

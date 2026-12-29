@@ -365,8 +365,8 @@ type toolSchemaProvider interface {
 }
 
 // toolSchemas 查询并缓存当前 MCP 连接上的 tools/list 参数键名。
-// macOS 与 Windows 的 CuaDriver 0.76.3 schema 存在差异（Windows 无 post_action_wait，
-// move_cursor 无 delivery_mode），按 schema 过滤后同一份参数映射两端都能执行。
+// macOS 与 Windows 的 CuaDriver 0.88.0 schema 可能存在平台参数差异，
+// 按驱动 tools/list 返回的真实 schema 过滤后同一份参数映射两端都能执行。
 func (l *lazyToolCaller) toolSchemas(ctx context.Context) (map[string]map[string]bool, error) {
 	l.mu.Lock()
 	if l.client == nil {
@@ -679,9 +679,6 @@ func (d *inputDispatcher) filterToolArgs(ctx context.Context, tool string, args 
 	}
 	if runtime.GOOS == "windows" {
 		delete(args, "post_action_wait")
-		if tool == "move_cursor" {
-			delete(args, "delivery_mode")
-		}
 	}
 	return args
 }
@@ -707,7 +704,7 @@ func (d *inputDispatcher) execute(ctx context.Context, ev inputEvent, _ string) 
 		return fmt.Errorf("unknown input action %q", ev.Action)
 	}
 
-	// CuaDriver 0.76.3 桌面 target 仅支持 display_id="primary"，且 target 不能与 scope 同传。
+	// CuaDriver 0.88.0 桌面 target 用 display_id="primary"，且 target 不与 scope 同传。
 	desktopTarget := map[string]any{"kind": "desktop", "display_id": "primary"}
 
 	switch ev.Action {
@@ -716,10 +713,10 @@ func (d *inputDispatcher) execute(ctx context.Context, ev inputEvent, _ string) 
 			return fmt.Errorf("invalid move coordinates")
 		}
 		args := map[string]any{
-			"x": ev.X, "y": ev.Y, "scope": "desktop",
+			"x": ev.X, "y": ev.Y, "target": desktopTarget,
 			"delivery_mode": "foreground",
 		}
-		_, err := d.caller.callTool(ctx, "move_cursor", d.filterToolArgs(ctx, "move_cursor", args))
+		_, err := d.caller.callTool(ctx, "hover", d.filterToolArgs(ctx, "hover", args))
 		return err
 
 	case "click", "double_click":
@@ -822,11 +819,19 @@ func (d *inputDispatcher) execute(ctx context.Context, ev inputEvent, _ string) 
 		return err
 
 	case "hotkey":
+		// 上游独立 hotkey 工具已移除：UI keys 为 [...修饰键, 主键]，映射到 press_key(key+modifiers)。
 		if len(ev.Keys) < 2 {
 			return fmt.Errorf("hotkey requires at least two keys")
 		}
-		args := map[string]any{"keys": ev.Keys, "target": desktopTarget, "delivery_mode": "foreground", "post_action_wait": "none"}
-		_, err := d.caller.callTool(ctx, "hotkey", d.filterToolArgs(ctx, "hotkey", args))
+		mods := append([]string{}, ev.Keys[:len(ev.Keys)-1]...)
+		if len(ev.Modifiers) > 0 {
+			mods = append(mods, ev.Modifiers...)
+		}
+		args := map[string]any{
+			"key": ev.Keys[len(ev.Keys)-1], "modifiers": mods,
+			"target": desktopTarget, "delivery_mode": "foreground", "post_action_wait": "none",
+		}
+		_, err := d.caller.callTool(ctx, "press_key", d.filterToolArgs(ctx, "press_key", args))
 		return err
 	}
 	return nil
