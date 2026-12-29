@@ -67,7 +67,7 @@ function makeWorld(hostIds = ['mbp']) {
     query() {
       return {
         async load() {
-          return hostIds.map(id => ({ id, name: id, status: 'enabled', caps: { transports: { rtc: { enabled: true, protocol: 'hosts_rtc/3' } } } }));
+          return hostIds.map(id => ({ id, name: id, status: 'enabled', caps: { transports: { rtc: { enabled: true, protocol: 'aic/1' } } } }));
         },
         dispose() {},
       };
