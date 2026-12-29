@@ -38,7 +38,7 @@ const clamp01 = value => (value < 0 ? 0 : value > 1 ? 1 : value);
 export const deviceReady = host => host.status === 'enabled'
   && (!host.last_seen || Date.now() - Date.parse(host.last_seen) < 40000)
   && !!host.caps?.transports?.rtc?.enabled
-  && (!host.caps?.transports?.rtc?.protocol || host.caps.transports.rtc.protocol === 'hosts_rtc/3');
+  && (!host.caps?.transports?.rtc?.protocol || host.caps.transports.rtc.protocol === 'aic/1');
 
 // 设备不可用的原因（侧栏右侧的备注）。
 export const deviceUnavailable = host => {
