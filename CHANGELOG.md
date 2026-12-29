@@ -4,6 +4,10 @@
 
 两个版本面：**模块版本**（本文件 / tag `vX.Y.Z`，Go 依赖面）与**技能版本**（各 `SKILL.md` frontmatter 的 `version:`，进入 `skills.builtin` 指纹）。日常内容修改不 bump；用户决定发布时统一 bump 受影响技能版本以触发自动定版。事件执行时无条件整包覆盖，不做版本大小比较；契约或结构变化 bump 模块版本。
 
+## 0.4.18 — 2026-12-29
+
+- **`browser` RTC 协议标签切到统一 `ToolProtocol`（breaking for old pod/rtc peers）**：`browser.js` 与 UI 测试把 `caps.transports.rtc.protocol` 期望从已废除的 `hosts_rtc/3` 改为统一的工具协议族标签 `aic/1`（与 `aic-pod v0.14.0` 的 `protocol.ToolProtocol` 一致）；`browser` 技能版本 1.2.18 → 1.2.19（触发平台 `skills.builtin` 重刷，避免桌面内嵌 browser 与后端下发 UI 继续使用旧检查值）。
+
 ## 0.4.17 — 2026-12-29
 
 - **`create` 原生控制与技能身份上下文手册补齐**：补桌面/移动端原生控件与包内 `skill_id` / `skill_role` 上下文说明，更新 `cloud-data`、`cloud-package`、`ui-component` 参考、模板与 `contract.test.mjs`；`create` 技能版本 1.0.22 → 1.0.23。
