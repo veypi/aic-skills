@@ -4,6 +4,10 @@
 
 两个版本面：**模块版本**（本文件 / tag `vX.Y.Z`，Go 依赖面）与**技能版本**（各 `SKILL.md` frontmatter 的 `version:`，进入 `skills.builtin` 指纹）。日常内容修改不 bump；用户决定发布时统一 bump 受影响技能版本以触发自动定版。事件执行时无条件整包覆盖，不做版本大小比较；契约或结构变化 bump 模块版本。
 
+## 0.4.19 — 2026-12-29
+
+- **`cua` 升级驱动指令集到 CuaDriver 0.88.0（breaking）**：`cua/SKILL.md` 工具章节与版本说明全面改写为上游 0.88.0 embedded 模式实测的 **37 个核心工具**（不加 `--legacy-mcp`，不保留旧工具兼容层）；删除对 `run_script`/`verify_state`/`get_guide`/`move_cursor`/`double_click`/`right_click`/`hotkey` 及旧独立 `browser_*` 工具的推荐，重写观察/坐标/`coordinate_space` 规则与 `get_browser_state`（`pid`+`window_id` 必填）→ `browser_prepare` → `browser_cdp` 新链路。`cua_cast` MCP 输入回退同步迁移到 0.88.0 工具映射（control 流内部事件名不变）：`move`→`hover`、`hotkey`→`press_key(key+modifiers)`、`double_click`→`click(count:2)`，清掉旧 `move_cursor`/`hotkey` 参数映射并补零旧工具调用回归测试。`cua` 技能版本 1.4.2 → 1.4.3。配套要求 `aic-pod` 内嵌驱动升到 0.88.0（无 `--legacy-mcp` 旧工具注册表时旧手册工具不可用）。
+
 ## 0.4.18 — 2026-12-29
 
 - **`browser` RTC 协议标签切到统一 `ToolProtocol`（breaking for old pod/rtc peers）**：`browser.js` 与 UI 测试把 `caps.transports.rtc.protocol` 期望从已废除的 `hosts_rtc/3` 改为统一的工具协议族标签 `aic/1`（与 `aic-pod v0.14.0` 的 `protocol.ToolProtocol` 一致）；`browser` 技能版本 1.2.18 → 1.2.19（触发平台 `skills.builtin` 重刷，避免桌面内嵌 browser 与后端下发 UI 继续使用旧检查值）。

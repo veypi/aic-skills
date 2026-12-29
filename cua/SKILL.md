@@ -1,6 +1,6 @@
 ---
 name: cua
-version: 1.4.2
+version: 1.4.3
 description: 通过设备上的官方 CuaDriver MCP 操作应用、原生窗口和浏览器。
 ---
 
@@ -47,7 +47,7 @@ commands config cua --no-sandbox
 commands config cua_cast --no-sandbox
 ```
 
-Desktop 随包内嵌 **cua-driver 0.76.3 纯二进制**（资源目录 `aic_cua/`，不是独立 app）；预装定版后即注册 `cua`，第一次调用时启动。MyGo 桌面版以 **embedded 模式**运行驱动：`CUA_DRIVER_EMBEDDED=1` + `CUA_DRIVER_HOST_BUNDLE_ID=com.ivec.ai`，**macOS 的辅助功能与屏幕录制授权归 AIC 桌面版（com.ivec.ai）**——用户只授权 AIC 桌面版一次，**没有第二个权限弹窗、没有第二个 CuaDriver 设置项**，与系统已装的 CuaDriver（com.trycua.driver）完全隔离。缺授权时由 AIC 桌面版发起请求，`cua-driver doctor` 诊断。CLI 可安装官方 CuaDriver，或通过 `AIC_CUA_DRIVER_PATH` 指定可执行文件（此时为 standalone 模式，授权归 com.trycua.driver）。屏幕录制权限归真正采集画面的进程（见下文 `cua_cast` 段）。
+Desktop 随包内嵌 **cua-driver 0.88.0 纯二进制**（资源目录 `aic_cua/`，不是独立 app；0.88.0 起光标绘制已内置/收敛到驱动，不再附带独立 `cua-cursor-theme` 进程）；预装定版后即注册 `cua`，第一次调用时启动。MyGo 桌面版以 **embedded 模式**运行驱动：`CUA_DRIVER_EMBEDDED=1` + `CUA_DRIVER_HOST_BUNDLE_ID=com.ivec.ai`，**macOS 的辅助功能与屏幕录制授权归 AIC 桌面版（com.ivec.ai）**——用户只授权 AIC 桌面版一次，**没有第二个权限弹窗、没有第二个 CuaDriver 设置项**，与系统已装的 CuaDriver（com.trycua.driver）完全隔离。缺授权时由 AIC 桌面版发起请求，`cua-driver doctor` 诊断。CLI 可安装官方 CuaDriver，或通过 `AIC_CUA_DRIVER_PATH` 指定可执行文件（此时为 standalone 模式，授权归 com.trycua.driver）。屏幕录制权限归真正采集画面的进程（见下文 `cua_cast` 段）。
 
 调用设备在 exec 外层通过 `_host` 选择。默认 `exec_policy:"open"` 下 `cua` 与 `cua_cast`
 可直接使用，无需手动 grant；仅设备改为 `exec_policy:"deny"` 或存在对应 deny 规则时，
@@ -69,17 +69,48 @@ cua get_window_state --help      # 按 inputSchema 渲染参数表
 
 `--input -` 从 stdin 读取 JSON。命令输出标准 MCP 结果，包含上游 `content`、可选 `structuredContent` 和 `isError`。图片保留为 MCP image 内容，不转换为自定义观察对象。
 
-## 0.76.3 工具与高效用法
+## 0.88.0 工具与高效用法
 
-驱动 0.76.3 提供 60+ 工具，除基础的 `get_window_state` / `click` / `type_text` 外，推荐：
+Desktop embedded 模式下 `0.88.0` 提供 **37 个核心工具**（实测 `tools/list` 精确集合如下）：
 
-- **`run_steps`**：多个已知动作一次调用发完并自动带回观察（填多字段+点击+看结果 = 1 次调用），失败即停；是默认的批量动作方式。
-- **`run_script`**：循环/分支/重试用一段 JS 一次跑完（QuickJS 沙箱，有超时与调用上限）。
-- **`verify_state`**：声明式谓词验证结果（satisfied/unsatisfied/unknown）。
-- **观察优化**：`get_window_state` 用 `query` 投影（目标读约 2K 字符 vs 全量 42K）、`since:"latest"` 差分读、紧凑 markdown 树；动作返回的 `element_token` 形如 `<snapshot_id>:N`。
-- **`agent_display`**：虚拟显示器，把 app 窗口移到离屏工作。
-- **browser 工具**：`get_browser_state` 绑定窗口后 `browser_click/type/navigate`（页面 refs）。
-- **其余**：`start_recording`/`stop_recording` 录屏、`get_guide` 按需取指南、`clipboard_read/write`、动作返回的 `hint`+`next_call` 智能纠错。
+- **观察与诊断（6）**：`list_apps`、`list_windows`、`get_window_state`、`get_desktop_state`、`check_permissions`、`health_report`
+- **应用 / 窗口 / 菜单（5）**：`launch_app`、`kill_app`、`bring_to_front`、`set_window_frame`、`invoke_menu`
+- **输入与控件值（7）**：`click`、`hover`、`drag`、`type_text`、`press_key`、`scroll`、`set_value`
+- **浏览器（3）**：`get_browser_state`、`browser_prepare`、`browser_cdp`
+- **虚拟屏与剪贴板（3）**：`agent_display`、`clipboard_read`、`clipboard_write`
+- **光标（2）**：`set_agent_cursor`、`get_agent_cursor_state`
+- **会话与录制（7）**：`start_session`、`get_session`、`list_sessions`、`end_session`、`start_recording`、`stop_recording`、`get_recording_state`
+- **配置与批量（4）**：`get_config`、`set_config`、`run_steps`、`parse_visual_regions`（可选 `cua-perception` 扩展未安装时调用会明确报错不可用）
+
+### 观察、坐标与桌面输入
+
+- **窗口与元素定位**：`get_window_state` 的 **`pid` 和 `window_id` 都必填**（先用 `list_windows` / `list_apps` 获取；报 `window_not_found` 或 `window_pid_mismatch` 时重查两者，Open/Save 面板属主 pid 可能不同于 App 主进程）。动作优先使用最新观察返回的 `element_token`（形如 `<snapshot_id>:N`，新树会替换该 session 内同窗口旧 token）。大树用 `query` 缩小范围、`since:"latest"` 读差分、`tree_format`（`markdown`/`elements`/`both`）控制结构格式、`region:{x,y,width,height}` 原分辨率裁剪、`max_image_dimension` 和 `screenshot_format`（`png`/`jpeg`）控制图像。
+- **纯桌面图像与元数据**：`get_desktop_state` 只截整屏/读屏幕与指针元数据，不走 AX 树；只读屏幕尺寸或指针位置传 `metadata_only:"display"` 或 `"pointer"`（没有截图开销）。
+- **像素坐标换算规则**：像素 `x,y` 是对应目标截图的像素——window target 对应 `get_window_state` 截图，desktop target `{kind:"desktop",display_id:"primary"}` 对应 `get_desktop_state` 截图；若宿主或客户端缩放显示过图片，传 `coordinate_space:{width,height}`（缩放后图像宽高），驱动自动按轴换算回原图。**`target` 与 `scope` 二选一，绝不同时传**。
+- **点击 / 悬停 / 拖动 / 快捷键**：`click` 用 `button`（`left`/`right`/`middle`）+ `count`（`2` 为双击）组合替代已删除的 `double_click`/`right_click`，另有 `hold`（`down`/`up`）与 `modifier`（`cmd`/`shift`/`option`/`alt`/`ctrl`）；悬停统一用 **`hover`**（替代已删除的 `move_cursor`）。快捷键统一用 **`press_key`**：`key` + `modifiers`（如 `{"key":"c","modifiers":["cmd"]}`，或直接传组合串 `"cmd+c"`，`modifiers` 取 `cmd`/`shift`/`option`/`ctrl`/`fn`），替代已删除的 `hotkey` 工具。`drag` 支持 `from_x/from_y`→`to_x/to_y` 直线，或连续多点 `path:[[x,y],...]` 加 `duration_ms`/`steps`。
+- **文本与滚动**：`type_text` 必填 `text`（可选 `literal`）；已知下拉选项或字段值替换优先 `set_value`（必填 `value`，读返回 `committed` 判断是否已提交）。`scroll` 必填 `direction`（`up`/`down`/`left`/`right`），`amount` 为滚轮齿格数或按键重复次数，`by` 取 `line`/`page`；嵌套滚动区传 `element_token` 或窗口内 `x,y` 做定点滚轮，后台 Chromium/Electron 丢滚轮事件时按返回错误改用 `browser_cdp` 或 `delivery_mode:"foreground"`。
+- **动作失败安全语义**：后台动作遇到会抬窗/抢占焦点的弹窗会拒绝并返回 `background_unavailable`（附原因），按驱动返回的错误提示与 `next_call` 指引升档或重读，绝不盲目重复重放可能已执行的动作。
+
+### 浏览器新工作流（CDP 指令集）
+
+旧的独立页面动作工具（`browser_click`/`browser_navigate`/`browser_type`/`browser_select`/`browser_dialog` 等）与 `page` 已全部移除，浏览器操作统一走以下链路：
+
+1. 用 `list_apps` / `list_windows` 找到浏览器窗口的 `pid` 与 `window_id`。
+2. 调 **`get_browser_state`**（**`pid` 与 `window_id` 均必填**，可选 `session`、`tab_id`、`include_screenshot`、`include_snapshot`、`query`）绑定浏览器窗口，拿到该 session 专属的 `target_id` 和标签页 `tab_id` 列表。
+3. 若拒绝并返回 `browser_consent_required` 或 `browser_requires_setup`，按返回的 `detail.next_call` 调 **`browser_prepare`**：
+   - 接管用户正在运行的 Chromium 浏览器：传 `pid`、`window_id`、`session` 与 `strategy:{"kind":"existing_profile"}`。要求用户已在 `chrome://inspect/#remote-debugging` 自行开启远程调试并在浏览器里允许连接（驱动不会替用户改设置）；同时要求运行时具备 existing-profile 授权。
+   - 或启动驱动自有干净浏览器：传 `allow_launch:true` 与 `profile:{"mode":"isolated_new"}`（`isolated_named` 需带 1–64 位安全 ASCII `name`），使用驱动自己的临时 profile 并在会话结束时清理，**绝不使用用户真实 profile**。
+   - prepare 成功后重调 `get_browser_state`（若 prepare 已直接返回 `target_id` 与 `tabs` 且唯一绑定可省一次调用）。
+4. 用 **`browser_cdp`** 驱动精确标签：必填 `target_id`、`tab_id`、`method`（可选 `params` 对象、`session`）。常用方法：`Page.navigate` 导航（只接受 http/https/about:blank）、`Input.dispatchMouseEvent` 鼠标事件、`Input.insertText` 文本插入、`Runtime.evaluate` 执行 JS 读取 DOM/状态（拥有页面权限，命令本身受驱动策略过滤）。需要截图可结合 `get_browser_state` 的 `include_screenshot`/`region`（`region` 为视口 CSS 像素裁剪）。
+5. 若返回 `browser_requires_setup`/连接重置或目标失效，刷新绑定（`get_browser_state` 的 `refresh_target_id` 参数或重绑）再继续，不要跨 session 复用旧 `target_id`。
+
+### 批量、虚拟屏、光标与会话
+
+- **`run_steps`（默认批量动作）**：一次最多 64 步、总预算 60s，步骤 `tool` 只允许 `click`/`hover`/`set_value`/`type_text`/`press_key`/`scroll`/`drag`，格式 `{tool,args}`（步骤不写 `pid`/`window_id` 时继承批量级或前一步窗口）；加 `observe:{}` 结尾自动带回一次窗口差分观察（`observe:{include_screenshot:true}` 带图，`since:null` 全量读）。步骤 token 必须取自批量前最近一次观察；依赖前一步才展开的新控件时拆两段、中间重读。失败即停，所有步骤在首发前先做参数预检。
+- **没有 `run_script` / `verify_state` / `get_guide` / `zoom`**：驱动不再提供内嵌 JS 脚本循环或声明式谓词工具。循环、分支、条件重试拆成多次 `cua` 调用（或按固定动作序列用 `run_steps`），每次根据 `get_window_state` / `browser_cdp` 的真实返回自行判断，不要按旧手册调用已删工具名。
+- **`agent_display` 虚拟屏**：`action` 必填 `create`/`list`/`remove`（`create` 带 `width`/`height`/`name`，`remove` 带整数 `display_id`），虚拟屏归创建它的 session 租约所有。
+- **光标与会话**：光标显示开关与徽标统一用 `set_agent_cursor`（可选 `enabled`/`badge`，未传项不变），查询用 `get_agent_cursor_state`（旧 `set_agent_cursor_*` 四个工具与 `cursor.motion.*` 配置已移除合并）。命名 `session` 严格绑定创建它的那条 MCP 连接租约（跨连接传同名 session 会报 `session '...' is live on another connection`）；多步任务在同一 `cua` MCP 连接内复用同一短标签 `session` 即可。
+- **其余辅助**：`clipboard_read`（`include_text`）、`clipboard_write`（`text`/`image_path`/`file_path` 三选一）、`start_recording`/`stop_recording`/`get_recording_state`、`get_config`/`set_config`（图像尺寸/格式质量与 `get_window_state.*` 参数）、`health_report`（单次汇总权限/平台/采集诊断）与 `check_permissions`（默认 `prompt:false` 只读预检）。
 
 多步工作沿用同一 `session`；动作用最新观察的 `element_token`，失效后重新观察，不重放可能已执行的动作。完整工具 schema 以 `cua <tool> --help` 与 `commands info cua --schema` 为准。
 
@@ -152,8 +183,10 @@ WebCodecs 统一 `hardwareAcceleration:'prefer-hardware'` 解码 Annex B 流（�
 > `cua_cast` 桥接连接上的前台桌面输入**一律不传 `session` 参数**。同理 `agent_display` 虚拟屏归创建它的 session
 > 租约所有，虚拟屏列表由 UI 在 pod 的 `cua` 连接上调用 `agent_display list` 后与物理屏合并，不由 `cua_cast` 代查。
 
-- 动作参数严格匹配 CuaDriver 0.76.3：`target:{kind:"desktop", display_id:"primary"}`（不与 `scope` 同传），
-  坐标动作 `delivery_mode:"foreground"` + `post_action_wait:"none"`。
+- 动作参数按 CuaDriver 0.88.0 映射：MCP 回退下 control 流 `move` 调 `hover`、`double_click` 调
+  `click(count:2)`、`hotkey` 调 `press_key(key+modifiers)`（上游这三个独立工具名已删除，control 流事件名本身不变），
+  其余调 `click`/`drag`/`scroll`/`type_text`/`press_key`；坐标统一带 `target:{kind:"desktop", display_id:"primary"}`
+  （不与 `scope` 同传），配 `delivery_mode:"foreground"` + `post_action_wait:"none"`，并按真实 `tools/list` schema 过滤不支持参数。
 - **错误隔离**：输入失败只回 `input_ack{ok:false}` / `scope:"input"` 提示条并记录输入 RTT，**绝不暂停控制模式、
   不清空队列、不断开视频流**。已移除同帧一次点击后 `coordinateFrameConsumed` 的限制，同一画面帧内可连续点击/双击。
 - **多显示器与虚拟屏**：顶栏显示器下拉列出物理屏（名称取 `NSScreen.localizedName`，如 `MateView`）与
