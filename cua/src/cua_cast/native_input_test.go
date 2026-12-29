@@ -82,11 +82,11 @@ func TestMCPFallbackFiltersArgsByDriverSchema(t *testing.T) {
 		return m
 	}
 	caller := &schemaFilterCaller{schemas: map[string]map[string]bool{
-		// Windows CuaDriver 0.76.3：无 post_action_wait，move_cursor 无 delivery_mode。
-		"move_cursor": props("x", "y", "scope", "target"),
-		"click":       props("x", "y", "button", "count", "target", "delivery_mode"),
-		"type_text":   props("text", "target", "delivery_mode"),
-		"hotkey":      props("keys", "target", "delivery_mode"),
+		// 模拟精简 schema：不支持的 post_action_wait / delivery_mode 应被过滤。
+		"hover":     props("x", "y", "target"),
+		"click":     props("x", "y", "button", "count", "target", "delivery_mode"),
+		"type_text": props("text", "target", "delivery_mode"),
+		"press_key": props("key", "modifiers", "target", "delivery_mode"),
 	}}
 	d := newInputDispatcher(caller)
 	for _, ev := range []inputEvent{
@@ -108,11 +108,14 @@ func TestMCPFallbackFiltersArgsByDriverSchema(t *testing.T) {
 			t.Fatalf("%s kept post_action_wait unsupported by driver schema: %#v", call.name, call.args)
 		}
 	}
-	if _, ok := caller.calls[0].args["delivery_mode"]; ok {
-		t.Fatalf("move_cursor kept delivery_mode on Windows schema: %#v", caller.calls[0].args)
+	if caller.calls[0].name != "hover" {
+		t.Fatalf("move fallback tool = %s, want hover", caller.calls[0].name)
 	}
-	if caller.calls[0].args["scope"] != "desktop" {
-		t.Fatalf("move args missing scope=desktop: %#v", caller.calls[0].args)
+	if _, ok := caller.calls[0].args["delivery_mode"]; ok {
+		t.Fatalf("hover kept delivery_mode unsupported by schema: %#v", caller.calls[0].args)
+	}
+	if caller.calls[3].name != "press_key" || caller.calls[3].args["key"] != "c" {
+		t.Fatalf("hotkey fallback call = %#v, want press_key key=c", caller.calls[3])
 	}
 
 	// native_input=false 必须显式出现在 JSON 中（omitempty 会让 Windows 省略 false）。
