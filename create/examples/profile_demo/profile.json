@@ -6,7 +6,7 @@
       { "match": "/ai/box.html", "url": "/ai/box.html" }
     ],
     "slots": [
-      { "component": "/ai/msg/tools/exec.html", "slot": "actions", "url": "/fs/cloud/u/{uid}/slot.html", "mode": "override" }
+      { "component": "/ai/msg/tools/exec.html", "slot": "actions", "url": "/fs/cloud/u/{uid}/slot.html", "mode": "append", "config": {"style": "primary"} }
     ]
   },
   "layout": {
@@ -14,7 +14,7 @@
     "tree": { "k": "leaf", "id": "w-demo" },
     "activeId": "w-demo",
     "windows": [
-      { "id": "w-demo", "surface": "route", "position": "tile", "url": "/agents/coder", "name": "对话", "minimized": false }
+      { "id": "w-demo", "kind": "route", "position": "tile", "url": "/agents/coder", "name": "对话", "minimized": false }
     ]
   }
 }

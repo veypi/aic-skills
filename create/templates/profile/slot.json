@@ -2,7 +2,7 @@
   "v": 1,
   "registry": {
     "slots": [
-      { "component": "/ai/msg/tools/exec.html", "slot": "actions", "url": "/fs/cloud/u/{uid}/slot.html", "mode": "override" }
+      { "component": "/ai/msg/tools/exec.html", "slot": "actions", "url": "/fs/cloud/u/{uid}/slot.html", "mode": "append", "config": {"style": "primary"} }
     ]
   }
 }

@@ -4,6 +4,10 @@
 
 两个版本面：**模块版本**（本文件 / tag `vX.Y.Z`，Go 依赖面）与**技能版本**（各 `SKILL.md` frontmatter 的 `version:`，进入 `skills.builtin` 指纹）。日常内容修改不 bump；用户决定发布时统一 bump 受影响技能版本以触发自动定版。事件执行时无条件整包覆盖，不做版本大小比较；契约或结构变化 bump 模块版本。
 
+## 未发布
+
+- **Profile 与 vhtml 手册组件化同步**：`create` 改为完整 slot 组件、override/soft/append、vbind/config、`source`/`preview`/`preview_clear`/`write` 工作流；示例使用真实 exec 消息 `actions` append + config。明确用户 `/fs/cloud` 组件属于 AIC 根模块，只有 `/skills/cloud/{id}` 是独立 scoped 模块；`vhtml/SKILL.md` 与上游整文件镜像同步。技能 frontmatter 版本不变。
+
 ## 0.4.19 — 2026-12-29
 
 - **`cua` 升级驱动指令集到 CuaDriver 0.88.0（breaking）**：`cua/SKILL.md` 工具章节与版本说明全面改写为上游 0.88.0 embedded 模式实测的 **37 个核心工具**（不加 `--legacy-mcp`，不保留旧工具兼容层）；删除对 `run_script`/`verify_state`/`get_guide`/`move_cursor`/`double_click`/`right_click`/`hotkey` 及旧独立 `browser_*` 工具的推荐，重写观察/坐标/`coordinate_space` 规则与 `get_browser_state`（`pid`+`window_id` 必填）→ `browser_prepare` → `browser_cdp` 新链路。`cua_cast` MCP 输入回退同步迁移到 0.88.0 工具映射（control 流内部事件名不变）：`move`→`hover`、`hotkey`→`press_key(key+modifiers)`、`double_click`→`click(count:2)`，清掉旧 `move_cursor`/`hotkey` 参数映射并补零旧工具调用回归测试。`cua` 技能版本 1.4.2 → 1.4.3。配套要求 `aic-pod` 内嵌驱动升到 0.88.0（无 `--legacy-mcp` 旧工具注册表时旧手册工具不可用）。

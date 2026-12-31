@@ -280,7 +280,7 @@ await highlight({win_id: 'w1', clear: true})
 - 组件通过属性传参：`<user-card name="Tom" :age="userAge" v:score="score" disabled></user-card>`
   （静态值 / 单向 / 双向 / 布尔存在即 true）。
 - 宿主组件可以用 `<vslot>` 留出口，父级用 `vslot="名称"` 投影内容；投影内容不是组件的一部分，作用域仍属父级。
-- 往插槽里放**自定义片段**走档案规则（slot），见 [ui-profile.md](ui-profile.md)——片段是纯结构的。
+- 往插槽里放**完整自定义组件**走档案规则（slot），支持 override/soft/append、vbind 与 config，见 [ui-profile.md](ui-profile.md)。
 
 ## 9. 高频坑
 

@@ -1,24 +1,21 @@
 # 桌面档案（Profile）
 
-> 面向 AI 的现行契约。Profile 是 typed registry + layout；不要写旧 `rules[]`、`kind:"dock"` 或 layout v5。
+> 面向 AI 的现行契约。Profile = typed registry + layout + 可选 theme；不要写旧 `rules[]`、`kind:"dock"`、layout v5 或静态 slot 片段。
 
 ## 1. 存储与生效模型
 
-Profile 分为：
-
-- **saved registry**：档案里保存的期望状态，AI 可以直接编辑；
-- **effectiveRegistry**：本次装载后实际生效的个人定制，带 `generation` 与 `rejected`；
-- **layout**：窗口树与窗口记录，独立于贡献装配。
-
-存储位置：
+- **saved registry**：档案里保存的期望状态，AI 可以编辑；
+- **effectiveRegistry**：本次实际生效的定制，带 `generation` 与 `rejected`；
+- **layout**：窗口树与窗口记录；
+- **theme**：可选 tokens 与 CSS 文件，不影响 registry/layout。
 
 | 类型 | 位置 | 生命周期 |
 | --- | --- | --- |
 | 正式档 | `/u/{uid}/.profile/<name>.json` | 长期保存；同名覆盖前由服务写 `.bak` |
-| 会话（档名选择 / 未保存的布局工作副本 `{base, layout}`） | sessionStorage `aic.profile.session` | 本标签页：刷新保留、关闭即弃；不写正式档、不进 URL |
+| 会话（档名选择 / 未保存布局 `{base, layout}`） | sessionStorage `aic.profile.session` | 本标签页：刷新保留、关闭即弃；不写正式档、不进 URL |
 | 平台默认档 | `ui/default.json` | 用户 `default.json` 存在时整档替换，不做字段合并 |
 
-选择值是档名字符串：`default`（缺省；读用户 `default.json`，没有则平台默认）、`none`（只读平台默认，禁止持久化）、其余具名档。URL 入口 `?profile=<name>` / `?profile=none` 是**一次性入口**，root env 读完即记住到 sessionStorage 并从地址栏摘掉，之后窗口 URL 与路由不再携带 profile 参数；地址栏没有参数时用本标签页记住的选择，缺省 `default`。档名只允许字母数字 `_` `-`（≤64），`tmp_` 前缀与 `none` 保留为非法档名（`none` 是只读入口保留名）。具名档文件不存在或读不出时回落默认档（`profile inspect` 的 `fallback=true`），任何来源都不会交出空档。
+选择值是档名字符串：`default`（缺省；读用户 default，没有则平台默认）、`none`（只读平台默认）、其余具名档。`?profile=` 是一次性入口，root env 记住后从地址栏摘掉。档名只允许字母数字 `_` `-`（≤64），`tmp_` 与 `none` 保留为非法档名。具名档不存在或损坏会回落默认档（`inspect.fallback=true`）。
 
 ## 2. 文档结构
 
@@ -27,48 +24,45 @@ Profile 分为：
   "v": 1,
   "registry": {
     "openers": [
-      { "match": { "extensions": ["docx"] }, "page": "office_studio:word" },
-      { "match": { "schemes": ["http", "https"] }, "page": "browser:index" }
-    ], 
+      {"match": {"extensions": ["docx"]}, "page": "office_studio:word"}
+    ],
     "aliases": [
-      { "match": "/ai/box.html", "url": "/ai/box.html" }
+      {"match": "/ai/box.html", "url": "/fs/cloud/u/{uid}/box.html"}
     ],
     "slots": [
       {
         "component": "/ai/msg/tools/exec.html",
         "slot": "actions",
-        "url": "/fs/cloud/u/{uid}/slot.html",
-        "mode": "override"
+        "url": "/fs/cloud/u/{uid}/send_button.html",
+        "mode": "append",
+        "config": {"style": "primary"}
       }
     ]
   },
   "layout": {
     "v": 1,
-    "tree": { "k": "leaf", "id": "w-1" },
+    "tree": {"k": "leaf", "id": "w-1"},
     "activeId": "w-1",
     "maximizedId": null,
     "windows": []
+  },
+  "theme": {
+    "tokens": {"--color-primary": "#4f46e5"},
+    "css": "/fs/cloud/u/{uid}/theme.css"
   }
 }
 ```
 
-| 字段 | 含义 | 当前生效方式 |
-| --- | --- | --- |
-| `registry.openers[]` | 有序打开规则：`{match:{schemes/extensions/prefixes}, page:"<skill_id>:<page_id>"}` | 生效：顺序即优先级，第一个命中生效；用户表先于默认表（内置注册 + 包 manifest 聚合）。自建技能这里必须写真实 32 位 id，不是 name；内建包 id 才通常等于包名 |
-| `registry.aliases[]` | 个人组件落点定制 | `apply` 后注册生效 |
-| `registry.slots[]` | 个人插槽投影定制 | `apply` 后注册生效 |
-| `layout` | v1 窗口树和窗口记录 | 由 OS 布局管道消费 |
+`theme` 可整段省略。Profile 不复制 Skill manifest；openers 目标写真实 skill id，内建包 id 才通常等于包名。
 
-**Profile 不复制 manifest 内容。** Skill 页面声明以包根 `manifest.json` 为准。openers 是有序规则表（规则 + 打开点）——默认表由内置注册应用与各包 manifest openers 聚合而成，用户表优先并可调序。
-
-## 3. aliases 与 slots
+## 3. aliases、slots 与模块边界
 
 ### alias
 
 | 字段 | 含义 |
 | --- | --- |
 | `match` | 被替换的平台组件路径；`.html` 结尾是精确键，否则是段边界前缀键 |
-| `url` | 替换目标；精确键目标以 `.html` 结尾，前缀键目标不以 `.html` 结尾 |
+| `url` | 替换目标：平台组件、`/fs/cloud/...` 或 `/skills/cloud/...`；精确键目标以 `.html` 结尾 |
 
 ### slot
 
@@ -76,34 +70,49 @@ Profile 分为：
 | --- | --- |
 | `component` | 宿主组件路径 |
 | `slot` | 槽名，空串是默认槽 |
-| `url` | 本人空间的片段 URL |
-| `mode` | `override`（默认）或 `soft` |
+| `url` | 完整 vhtml 组件 URL，不是静态片段 |
+| `mode` | `override`（默认）/ `soft` / `append` |
+| `config` | 可选 JSON 对象，作为子组件 `config` prop |
 
-现有装载约束继续有效：alias 目标是平台组件，slot 片段位于本人空间；禁止 `..` 穿越；平台保留组件不可被 alias 替换；真正改指向的 alias 与同一组件的 slot 互斥。无效项进入 `rejected`，不会伪装成已生效。写盘（保存布局 / 写规则）不做语义过滤，校验只在装载期。
+优先级：`override > 父投影 > soft > 默认 fallback`；`append` 在原内容后按数组顺序追加。同槽多条 override/soft 最后一条生效，append 全部挂载。宿主 `<vslot vbind="a, b">` 的字段与 config 都作为响应式 props 传给子组件。
 
-## 4. AI 编辑并生效
+模块边界必须记准：
 
-1. 先在 page exec JS 中执行 `await profile({action: 'inspect'})`，确认当前 saved、effective 和 rejected。
-2. 用 fs 写面编辑 `/u/{uid}/.profile/<name>.json`。
-3. 执行 `await profile({action: 'apply', name})`。该命令显式切档（弃工作副本）并 reload，aliases/slots 随后生效。
-4. 再执行 `await profile({action: 'inspect'})` 验收。
+- **用户 `/fs/cloud` HTML 属于 AIC 根模块**，wrapper 里直接写 `/ai/...`，不加 `@`；
+- **只有 `/skills/cloud/{id}` 是独立 scoped 小模块**，包内 `/...` 指向包自身，跨回平台根组件才写 `@/ai/...`。
 
-`generation` 每次成功装载递增；并发读取时只有最新一次 load 可以提交，旧异步结果不得覆盖新状态。保存到档案不等于 Skill 贡献已生效，必须区分 `registry` 与 `effectiveRegistry`。
+禁止 `..`、外域和协议相对 URL；`/os/` `/layout/` `/vb` `/page/admin` `/page/settings/` 等保留面不可被替换。真正改指向的 alias 与同组件 slot 互斥。无效项进入 `rejected`，组件加载/执行失败进入运行时错误，不伪装成已生效。
+
+## 4. AI 生成、预览与保存
+
+优先走“读契约 → 内存预览 → 正式写入”：
+
+1. `profile({action:'inspect'})` 看 saved/effective/rejected 和 `availableSlots`。
+2. `profile({action:'source', url})` 读宿主源码，确认 props/events/公开方法；wrapper 必须显式维持这些契约。
+3. `profile({action:'preview', rules, theme})` 在正式档上叠加局部规则；设置页预览整份草稿时使用 `replace:true`。首个预览会话需要用户确认，但不写 UFS/sessionStorage。
+4. 用 `profile({action:'inspect'})` 看命中和运行时错误；不满意调 `preview_clear`。
+5. 满意后调 `profile({action:'write'})`，确认后才把合并后的 registry 写入当前档。
+
+也可以直接 fs 编辑正式档，再 `profile({action:'apply', name})`。apply/revert 通过同一水合器热切换，不再默认整页 reload；迟到登录的整人身份变化仍单次 reload。
 
 ## 5. 命令面
 
 | 命令 | 作用 |
 | --- | --- |
-| `profile({action: 'list'})` | 列出正式档 |
-| `profile({action: 'save', name})` | 固化当前布局为正式档（目标不存在时复制当前 registry，已存在时保留其 registry；剥易失键、写 `.bak`、清工作副本并切到该档，保存到别的档名会 reload 切档；`none` 下拒绝） |
-| `profile({action: 'apply', name})` | 切换到具名档（弃工作副本）并 reload；`none` 不是合法档名 |
-| `profile({action: 'revert'})` | 弃工作副本回底档（`default` 或当前具名档）并 reload |
-| `profile({action: 'inspect'})` | 输出来源、working、fallback、saved registry、effectiveRegistry、generation、rejected 与 slot 命中 |
+| `list` | 列出正式档 |
+| `save` | 固化当前布局；保留/复制 registry 与 theme，写 `.bak`，换档时热应用 |
+| `apply` / `revert` | 热切档 / 回底档并弃工作副本 |
+| `inspect` | saved/effective/rejected、命中、运行时错误、availableSlots、theme、previewing |
+| `source` | 读合法组件源码（最大 256 KiB） |
+| `preview` | 内存叠加局部 rules/theme；`replace:true` 预览整份 registry |
+| `preview_clear` | 恢复正式 registry/theme |
+| `write` | 确认后把当前预览 registry 写入正式档 |
 
 ## 6. 验收
 
-- 文档只有 `registry`（openers / aliases / slots）与 `layout`，没有旧 `rules`、没有 `base`、没有 `components`；layout 使用 `v:1`。
-- AI 编辑正式档并 apply 后，alias/slot 出现在 effectiveRegistry。
-- openers 有序规则表装载即生效，坏规则进 rejected。
-- 无效个人定制能在 rejected 中看到原因。
-- 布局改动只出现在 sessionStorage 工作副本，`profile save` 后才进正式档；窗口 URL 不带 profile 参数。
+- 文档只有 registry/layout/theme 当前字段，没有旧 `rules`、没有 `base`、没有 `components` 或静态 fragment。
+- 写盘（保存布局 / 写规则 / 写主题）不做语义过滤，校验只在装载期。
+- alias/slot 在 effectiveRegistry，append 保留原内容，vbind/config 可用且交互真实执行。
+- openers 顺序改变打开去向；无效定制和组件挂载失败均可诊断。
+- 布局改动只进 sessionStorage 工作副本，`save` 后才进正式档；registry/layout/theme 写口互不覆盖。
+- preview 不写正式档，clear 后无组件或 CSS 残留，write 后正式档与运行时一致。

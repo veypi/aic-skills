@@ -43,7 +43,7 @@ AIC 的扩展落在三个端上，每端有自己的持久化机制和交互协�
 | 文档/项目编辑器 | `.html` + `$fs` + 自定义存档格式与 opener | 用户选择的 `/fs` 位置 | 打开即读写 | `references/ui-storage.md` `references/cloud-package.md` |
 | 能查数据 | 表 + `api/*.sqlx` | 技能包 | 装载 | `references/cloud-data.md` |
 | 一个能发布的能力包 | `SKILL.md`（+ 上面两种） | 技能包 | 装载 → 审核发布 | `references/cloud-package.md` `references/publishing.md` |
-| 换桌面（换组件/填插槽/排窗口） | typed Profile 文档 | 用户云空间 `.profile/<name>.json` | aliases/slots→reload，layout→live | `references/ui-profile.md` |
+| 换桌面（换组件/填插槽/排窗口） | typed Profile 文档 | 用户云空间 `.profile/<name>.json` | aliases/slots/layout→热切换；局部修改先 preview | `references/ui-profile.md` |
 | 设备上多一条命令 | 程序源码 / 脚本 / 服务声明 | 设备本地 | 用户安装 | `references/device-cli.md` |
 | 设备批处理 / 批量写入云端 | 普通脚本 + `api/*.sqlx` | 包内 `scripts/` + `api/` | 用户运行脚本 | `references/device-cli.md` `references/cloud-data.md` |
 
@@ -91,10 +91,9 @@ AIC 的扩展落在三个端上，每端有自己的持久化机制和交互协�
 
 ## 2. 红线（违反会被平台拒绝或静默失效）
 
-1. **alias 的替换目标只能指向平台自带目录**（`/ai/` `/os/` `/page/` `/layout/` `/shared/` `/widgets/` `/assets/`）；
-   档内禁 `..` 段（不静默改写，直接报错）。slot 与 opener 各有自己的目标和寻址规则，不能套用这条 alias 白名单。
+1. **alias/slot 目标必须是合法组件 URL**：平台组件、用户 `/fs/cloud` 文件或 `/skills/cloud/{id}` 包组件；档内禁 `..` 段和外域 URL。wrapper 要显式维持原组件 props/events/公开方法，不是透明代理。
 2. **外壳与管理页不可被替换**（`/os/` `/layout/` `/vb` `/page/admin`——键和目标都算）。
-3. **插槽片段必须纯结构**：禁脚本、禁数据绑定、禁 iframe/内联 `on*`，且只放本人空间。
+3. **插槽只挂完整组件**：支持 override/soft/append 与 config，旧纯结构片段不再支持；宿主 `vbind` 字段作为响应式 props 使用。用户 FS 组件属 AIC 根模块，只有 `/skills/cloud/{id}` 是独立 scoped 模块。
 4. **只入库源码**：二进制、构建产物、zip、密钥、用户数据一律不进容器。
 5. **不硬编码平台地址**：组件内普通 fetch 与模板资源交给运行时自动补前缀；只有运行时 DOM/第三方引擎才用 `$mod.scoped` 拼完整资源路径；包外 AI/Host/Pod 调用用 `url_prefix`。
 6. **数据面三件事正交**：包可见性（私有 = owner + owner 建立的关系行；公开 = 任何登录用户）／接口角色门禁（文件名 `api/{get|post}.{name}.@role.sqlx`，不写 = 能打开包的人都能调，owner 恒可调）／查询是否按 `{{ctx.user_id}}` 过滤（每用户私有数据必须过滤；共享数据集不过滤、`user_id` 列当操作员）。**取值只认 `{{...}}` 模板**（`ctx` / `query` / `form` / `json` / `header`，来源不合并），旧 `:name` / `@name` 已移除。
@@ -113,7 +112,7 @@ AIC 的扩展落在三个端上，每端有自己的持久化机制和交互协�
 | 建包 / 授权 / 写包 | 见 §1 ④；写文件用 fs 工具，路径 `/skills/{id}/...` |
 | 读写用户文件 | fs 工具，路径 `/u/{uid}/...` |
 | UI 打开/另存为 | 页面内 `$fs.pickFiles` / `$fs.pickSavePath`，再用 `$fs.readFile/writeFile`；跨端复制用 `$fs.transfer` |
-| 操作桌面档案 | `exec _host=page` → `profile({action: 'list' | 'save' | 'apply' | 'revert' | 'inspect', name?})` |
+| 操作桌面档案 | `exec _host=page` → `profile({action: 'list' | 'save' | 'apply' | 'revert' | 'inspect' | 'source' | 'preview' | 'preview_clear' | 'write', name?, rules?, theme?})` |
 | 开窗口 | `exec _host=page` → `open({url})` / `list()` / `close({id})` / `reload({id?})` |
 | 调用页面指令 | `return await commands()` 发现；多步调用 `await win('w1').todo_add({title: 'x'})`，handler 为 `(data, ctx)` 并直接返回业务数据 |
 | 调设备命令 | `exec _host=<设备ID>` → `<alias>` 列工具（附 flag 摘要）/ `<alias> <tool> --help` 看参数 / `<alias> <tool> --flag 值` 调用（标量自动映射成同名 flag；对象/数组走 `--input`；长文本用 `--<flag> -` 读 stdin） |
@@ -124,7 +123,7 @@ AIC 的扩展落在三个端上，每端有自己的持久化机制和交互协�
 - **界面**：能打开；资源无 404；`vhtml check ui` 无 findings，`vhtml i18n scan -ui ui` 无缺失且未使用 `--autoremove`；亮/暗主题都正常；声明的页面命令能被 AI 调通；可见文案双语完整；路由资源在 `active` 中等幂装载（每次激活重读 path/query，一般页面不使用 `onChange`）；通知走平台 `$message`。正常打开、新建与切换不弹成功提示。多页静态设计阶段的所有导航都有已注册目标或占位页，占位页可返回首页；展示出来的主动作有本地可见结果，不是死按钮；复杂 UI 在接业务前取得用户对实际页面的确认。涉及设备时用平台公共组件 `<widgets-host-connector>` 或 `$hosts.openTools`，没有自造设备下拉框与在线判断。`vhtml` 是 cloud / host exec 的内建虚拟命令，直接调用即可（无需 `go run` / 装 Node）；对云端包路径 `vhtml check /skills/{id}/ui` 与 `vhtml i18n scan -ui /skills/{id}/ui --dry-run`（只报告不写回）。
 - **文件型 UI**：无文档时显示打开/新建/最近记录首页；文件可保存到用户选择的 `/fs` 位置；项目资源使用相对路径；移动或跨端复制后可重新打开。
 - **数据**：接口通；换账号看不到别人的数据；包内无真实用户数据；有批处理脚本时，Host/Pod 至少实测一次读写、一条失败即停和结果读回。
-- **档案**：`profile({action: 'inspect'})` 里 aliases/slots 在生效表；被拒项在 rejected 里可查；改 aliases/slots 后 reload 生效。
+- **档案**：`profile({action: 'inspect'})` 里 aliases/slots 在生效表；被拒项与运行时错误可查；preview_clear 后无残留，write 后正式档与运行时一致。
 - **包**：SKILL.md 可执行、引用完整；包内无二进制/密钥/用户数据；发布前自查过。
 - **设备**：源码在包内、产物不在；正文写全安装/依赖/路径/调用；设备上跑得通。
 
