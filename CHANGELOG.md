@@ -6,7 +6,7 @@
 
 ## 未发布
 
-- **Profile 与 vhtml 手册组件化同步**：`create` 改为完整 slot 组件、override/soft/append、vbind/config、`source`/`preview`/`preview_clear`/`write` 工作流；示例使用真实 exec 消息 `actions` append + config。明确用户 `/fs/cloud` 组件属于 AIC 根模块，只有 `/skills/cloud/{id}` 是独立 scoped 模块；`vhtml/SKILL.md` 与上游整文件镜像同步。技能 frontmatter 版本不变。
+- **Profile 与 vhtml 手册组件化同步**：`create` 改为完整 slot 组件、override/soft/append、vbind/config、`source`/`preview`/`preview_clear`/`write` 工作流；示例使用真实 exec 消息 `actions` append + config。明确用户 `/fs/cloud` 组件属于 AIC 根模块，只有 `/skills/cloud/{id}` 是独立 scoped 模块。补充子组件必须预声明 `config`/vbind `$data` 字段的规则与内联示例；去掉保留路径黑名单说明（用户意愿优先）；`write` 契约明确写入预览 registry+theme 与 `stale` 竞态返回；inspect 按 URL 逐规则匹配 hit 并补 `effectiveSlots`；theme 优先 `--color-*`。`vhtml/SKILL.md` 与上游整文件镜像同步（含按规则返回的 `slotOverrideHits()` 数组）。技能 frontmatter 版本不变。
 
 ## 0.4.19 — 2026-12-29
 

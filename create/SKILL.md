@@ -91,9 +91,9 @@ AIC 的扩展落在三个端上，每端有自己的持久化机制和交互协�
 
 ## 2. 红线（违反会被平台拒绝或静默失效）
 
-1. **alias/slot 目标必须是合法组件 URL**：平台组件、用户 `/fs/cloud` 文件或 `/skills/cloud/{id}` 包组件；档内禁 `..` 段和外域 URL。wrapper 要显式维持原组件 props/events/公开方法，不是透明代理。
-2. **外壳与管理页不可被替换**（`/os/` `/layout/` `/vb` `/page/admin`——键和目标都算）。
-3. **插槽只挂完整组件**：支持 override/soft/append 与 config，旧纯结构片段不再支持；宿主 `vbind` 字段作为响应式 props 使用。用户 FS 组件属 AIC 根模块，只有 `/skills/cloud/{id}` 是独立 scoped 模块。
+1. **alias/slot 目标 URL 必须合法**：平台组件、用户 `/fs/cloud` 文件或 `/skills/cloud/{id}` 包组件；目标 URL 禁 `..` 段、外域和协议相对 URL，`slot.component` / `alias.match` 为同源 `/` 开头路径。wrapper 要显式维持原组件 props/events/公开方法，不是透明代理。
+2. **不设保留路径黑名单**：用户愿意替换哪个组件就替换哪个（含 `/layout/` `/os/` `/page/settings/`），改错可用 `?profile=none` 只读平台默认档进入恢复。
+3. **插槽只挂完整组件**：支持 override/soft/append 与 config，旧纯结构片段不再支持；`config` 与 `vbind` 只绑子组件 `<script setup>` 预声明的同名 `$data` 字段（如 `config = {}`）。用户 FS 组件属 AIC 根模块，只有 `/skills/cloud/{id}` 是独立 scoped 模块。
 4. **只入库源码**：二进制、构建产物、zip、密钥、用户数据一律不进容器。
 5. **不硬编码平台地址**：组件内普通 fetch 与模板资源交给运行时自动补前缀；只有运行时 DOM/第三方引擎才用 `$mod.scoped` 拼完整资源路径；包外 AI/Host/Pod 调用用 `url_prefix`。
 6. **数据面三件事正交**：包可见性（私有 = owner + owner 建立的关系行；公开 = 任何登录用户）／接口角色门禁（文件名 `api/{get|post}.{name}.@role.sqlx`，不写 = 能打开包的人都能调，owner 恒可调）／查询是否按 `{{ctx.user_id}}` 过滤（每用户私有数据必须过滤；共享数据集不过滤、`user_id` 列当操作员）。**取值只认 `{{...}}` 模板**（`ctx` / `query` / `form` / `json` / `header`，来源不合并），旧 `:name` / `@name` 已移除。

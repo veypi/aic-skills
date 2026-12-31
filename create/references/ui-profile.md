@@ -74,14 +74,29 @@
 | `mode` | `override`（默认）/ `soft` / `append` |
 | `config` | 可选 JSON 对象，作为子组件 `config` prop |
 
-优先级：`override > 父投影 > soft > 默认 fallback`；`append` 在原内容后按数组顺序追加。同槽多条 override/soft 最后一条生效，append 全部挂载。宿主 `<vslot vbind="a, b">` 的字段与 config 都作为响应式 props 传给子组件。
+优先级：`override > 父投影 > soft > 默认 fallback`；`append` 在原内容后按数组顺序追加。同槽多条 override/soft 最后一条生效，append 全部挂载。宿主 `<vslot vbind="a, b">` 的字段与 `config` 都作为响应式 props 传给子组件。
+
+**子组件必须在 `<script setup>` 预声明 `config` 和各 `vbind` 同名字段**（vhtml props 只绑子组件已有 `$data` key，没声明就不会收到）：
+
+```html
+<!DOCTYPE html><html><body>
+  <button class="extra-btn" @click="click()">{{ label }}</button>
+</body><script setup>
+  config = {}
+  session_id = ''   // 对应宿主 vbind="session_id, ..." 中的键
+  label = 'Extra'
+  click = () => { /* 用 config 与 session_id 实现交互 */ }
+</script></html>
+```
+
+主题 token 优先写 `--color-*`（官方组件的 `--v-*` 变量由 AIC `--color-*` 映射派生）；被 `normalizeTheme` 丢弃的非法 token/css 在 `preview` 返回的 `errors` 与 `inspect.rejected` 中可见。
 
 模块边界必须记准：
 
 - **用户 `/fs/cloud` HTML 属于 AIC 根模块**，wrapper 里直接写 `/ai/...`，不加 `@`；
 - **只有 `/skills/cloud/{id}` 是独立 scoped 小模块**，包内 `/...` 指向包自身，跨回平台根组件才写 `@/ai/...`。
 
-禁止 `..`、外域和协议相对 URL；`/os/` `/layout/` `/vb` `/page/admin` `/page/settings/` 等保留面不可被替换。真正改指向的 alias 与同组件 slot 互斥。无效项进入 `rejected`，组件加载/执行失败进入运行时错误，不伪装成已生效。
+目标 `url` 禁止 `..` 段、外域和协议相对 URL；`slot.component` 为同源 `/...` 路径。**不设保留路径黑名单**：用户愿意替换 `/layout/` `/os/` `/page/settings/` 等任意组件都可以；误配想恢复时用 `?profile=none` 只读平台默认档进入。真正改指向的 alias 与同组件 slot 互斥。无效项进入 `rejected`，组件加载/执行失败进入运行时错误，不伪装成已生效。
 
 ## 4. AI 生成、预览与保存
 
@@ -90,8 +105,8 @@
 1. `profile({action:'inspect'})` 看 saved/effective/rejected 和 `availableSlots`。
 2. `profile({action:'source', url})` 读宿主源码，确认 props/events/公开方法；wrapper 必须显式维持这些契约。
 3. `profile({action:'preview', rules, theme})` 在正式档上叠加局部规则；设置页预览整份草稿时使用 `replace:true`。首个预览会话需要用户确认，但不写 UFS/sessionStorage。
-4. 用 `profile({action:'inspect'})` 看命中和运行时错误；不满意调 `preview_clear`。
-5. 满意后调 `profile({action:'write'})`，确认后才把合并后的 registry 写入当前档。
+4. 用 `profile({action:'inspect'})` 看 `effectiveSlots`（含预览规则）里每条规则的 `hit`/`lastError` 和 `rejected`/`runtimeErrors`（同槽多规则按 URL 逐条匹配，未挂载的 override 不会误报命中）；不满意调 `preview_clear`。
+5. 满意后调 `profile({action:'write'})`，确认后把当前预览的 registry 与预览 theme 一起写入当前档（保留 layout）。若确认期间用户已清预览或切档，返回 `{written:false, stale:true}` 不写盘，需重新预览再写；确认弹窗超时前切档的预览也会返回 `{preview:false, stale:true}` 而不生效。
 
 也可以直接 fs 编辑正式档，再 `profile({action:'apply', name})`。apply/revert 通过同一水合器热切换，不再默认整页 reload；迟到登录的整人身份变化仍单次 reload。
 
@@ -102,11 +117,11 @@
 | `list` | 列出正式档 |
 | `save` | 固化当前布局；保留/复制 registry 与 theme，写 `.bak`，换档时热应用 |
 | `apply` / `revert` | 热切档 / 回底档并弃工作副本 |
-| `inspect` | saved/effective/rejected、命中、运行时错误、availableSlots、theme、previewing |
+| `inspect` | saved/effective/rejected、`slots`（saved）与 `effectiveSlots`（含预览规则）的逐规则 `hit`/`lastError`、运行时错误、availableSlots、theme、previewing |
 | `source` | 读合法组件源码（最大 256 KiB） |
 | `preview` | 内存叠加局部 rules/theme；`replace:true` 预览整份 registry |
 | `preview_clear` | 恢复正式 registry/theme |
-| `write` | 确认后把当前预览 registry 写入正式档 |
+| `write` | 确认后把当前预览 registry 与预览 theme 一次写入正式档（保留 layout）；期间预览已变/切档返回 `{written:false, stale:true}` |
 
 ## 6. 验收
 
