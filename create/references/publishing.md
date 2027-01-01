@@ -47,7 +47,7 @@
 ## 5. 发布后
 
 - **验证**：换另一个账号 → 能在技能列表里搜到 → 打开 `/skills/cloud/{id}` →
-  在 Page/Host/Pod 的受支持通道里读一遍数据面；Host/Pod 使用 exec/vsh 内建 `curl {url_prefix}/api/...`，不要拿系统 `/usr/bin/curl` 期待相对地址与身份注入。
+  在浏览器页面与 Host 的受支持通道里读一遍数据面；`vsh` Host/Cloud 使用 exec 内建 `curl {url_prefix}/api/...`，不要拿系统 `/usr/bin/curl` 期待相对地址与身份注入。
 - **内容不可变**：没有编辑面，改动 = 发新版本。`description/nickname/keywords/icon`
   随新版本从 frontmatter 刷新（给了就覆盖，没给保持原值）。
 - **数据不迁移**：公开库从空开始；需要带数据就用属主管理面导出/重建。

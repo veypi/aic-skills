@@ -1,68 +1,62 @@
-# 可用材料（共享服务与通道）
+# 可用材料：页面共享服务与调用方式
 
-> 面向"不了解平台实现"的 AI。目标：知道扩展时能直接用平台现成的哪些能力，不必自己造。
+> 面向不了解平台实现的 AI。告诉你页面里能直接用什么服务、每个服务怎么调、参数和返回长什么样。这些是平台给扩展准备好的现成能力，不要自己重写一套。
 
-## 1. 页面能用的共享服务
+## 1. 页面共享服务清单
 
-平台壳向页面注入这些服务（可直接用，也可经 `$mod` 读同名服务）：
+在页面的 `<script setup>` 里可直接写 `$fs`、`$host`、`$client`、`$auth`、`$os` 等（也可写 `$mod.$fs`；模板里同样可用）。每个服务按**作用域**划分，页面只调接口，**不用管底层走的是本地直接执行、WebRTC 还是允许的转发**：
 
-| 服务 | 用途 |
+| 服务 | 作用域与常用方法 |
 | --- | --- |
-| `$fs` | 统一文件树：`readFile(path)`、`writeFile(path, content)`、`list(path)`、`stat(path)`、`mkdir(path)`、`remove(path)`、`move(src, dst)`；`pickFiles(options)` 弹选择器、`pickSavePath(options)` 只选路径（再自己 writeFile）、`resolve(path)` 取媒体 lease（用完 `close()`）、`transfer(src, dst)` 跨端复制 |
-| `$auth` | 用户/会话身份：`$auth.users.get(id)`（同步返回响应式对象）、`$auth.user` |
-| `$ai` | agent 与会话：`$ai.agents.get(id)`、`await $ai.agents.load(id, {force:true})`、`$ai.sessions.peek({sessionId})`、`await $ai.sessions.load({agentId, sessionId})`、`$ai.sessions.query({agentId})`、`$ai.messages.get({sessionId})`、`$ai.open({agentId})`（无头会话客户端）。**会话资源叫 `sessions`，不叫 `conversations`** |
-| `$hosts` | 设备连接：`await $hosts.openTools(hostId)` 得到连接句柄，`execCall(script, {stdin})` 调设备命令，用完 `close()`；设备停用抛 `permission_denied`，离线抛 `unreachable` |
-| `$os` | 窗口与打开协议：`$mod.$os.open(url)` 打开应用或 `/fs/...` 文件；不要直接用包内绝对链接跳出去 |
-| `$skills` | 技能目录（查自己的/广场的技能） |
-| `$account` | 账户概况（`$account.get()` / `load(options)`） |
-| `$catalog` | 只读目录（`tools` / `modelSchemas` / `quotaProviders`） |
-| `$pageExec` | 页面指令通道（AI 在 page exec JS 中经 `win(id).command(data)` 调用页面） |
-| `$message` | 平台通知与确认：`info/success/warning/error/confirm`；技能不自造 toast |
-| `<widgets-*>` | 平台公共组件（全局别名 `/widgets`，页面直接写标签，不手拼前缀）：`<widgets-host-connector>` 设备选择器、`<widgets-fs-picker>`/`<widgets-fs-browser>` 文件选择与浏览、`<widgets-viewer-md>`/`<widgets-viewer-json>`/`<widgets-viewer-preview>` 文件预览；契约见 [ui-component.md](ui-component.md) |
+| `$fs` | **文件域（唯一文件入口）**：`readFile(path)`、`writeFile(path, content)`、`list(path)`、`stat(path)`、`mkdir(path)`、`remove(path)`、`move(src, dst)`；`pickFiles({accept, multiple, start})` 弹打开对话框、`pickSavePath({name, ext, start})` 弹另存为对话框（只返回路径，仍需 `writeFile` 写入）；`resolve(path)` 返回 `{url, close()}` 预览租约（用完 `close()`）；`transfer(src, dst)` 跨端复制；`localBase()` 返回当前本地 Host 的树路径前缀 |
+| `$host` | **Host 节点域（唯一 Host 入口）**：元数据 `query({})`（返回查询句柄 `q`，`await q.load()` 后读 `q.items`，用完 `q.dispose()`）/ `await $host.load(id)` / `$host.get(id)` / `$host.peek(id)`（列表与 load 已包含当前浏览器自身的 `web_` 虚拟 Host，页面无需自己塞设备列表）；执行 `await $host.exec({host, script, workdir, stdin, timeout})` → `{content, attrs}`（`host` 填目标 Host id，`timeout` 单位是**秒**、默认 60，内部池化复用连接）；`await $host.openTools(hostId)` → `{execCall(script, {stdin, workdir, timeoutMS}), openStream({command, name, onData, onClose}), close(), closed}`（适合画面流/交互会话，用完 `close()`）；`$host.ui({host, tabId, script})` 在目标 Host 上执行 UI 脚本；`$host.fs({host, method, args})` 为按 Host 的 typed fs 接口、`$host.fileClient(hostId)` 返回带字节源/上传能力的 FileClient（普通页面直接用 `$fs` 即可）；`$host.localHostId` 为当前本地客户端 Host id。exec 与 stream 只走本地直执或 Host 间 WebRTC，不经云端中转，**页面绝不自己 new `RTCPeerConnection`、不写是否本机的判断** |
+| `$client` | **当前客户端壳本地能力域**（App/桌面壳暴露给本页的 `window.aicHost` 本地桥封装，不是远端 Host，文件读写请走 `$fs`）：`$client.available()`、`$client.supports('nearby'/'clipboard'/'files'/'share')`、`$client.nearby.scan/configure/detach`（近场通信配置）、`$client.call('files_pick', ...)` / `files_save` / `clipboard_write` 等白名单原生方法、`$client.on(event, handler)` / `$client.off(event, handler)` 事件订阅。纯浏览器无原生桥时 `available()` 与 `supports(...)` 均返回 `false` |
+| `$auth` | **认证与当前用户域**：`$auth.user`、`$auth.users.get(id)`；账户余额与配额 `$auth.account.get()` / `await $auth.account.load()` |
+| `$ai` | **AI 会话与模型域**：`$ai.agents.get(id)` / `load(id, {force:true})`、`$ai.sessions.load({agentId, sessionId})`、`$ai.open({agentId})`（资源名是 `sessions` 不是 `conversations`）；只读目录 `$ai.catalog.tools` / `modelSchemas` / `quotaProviders` |
+| `$os` | 打开与窗口：`$mod.$os.open(url)` 按统一规则打开页面路由、`/fs/...` 文件或外部链接（跨应用跳转优先用它，不写包外绝对 `<a href>`） |
+| `$skills` | 技能目录查询（我的技能、广场技能） |
+| `$message` | 平台通知与确认：`info/success/warning/error(msg)`、`confirm({...})`（取消返回 `false`，不是报错，别写成 `.catch` 分支误判）。技能不自造 toast |
+| `<widgets-*>` | 公共组件（全局前缀，直接写标签不要手拼路径）：`<widgets-host-connector>`（选设备）、`<widgets-fs-picker>`/`<widgets-fs-browser>`（选/浏览文件）、`<widgets-viewer-md>`/`<widgets-viewer-json>`/`<widgets-viewer-preview>`（预览） |
 
-**路径形态**：`$fs` 内部树路径为 `/cloud/...`（云端）、`/page/...`（页面本地）、
-`/{host_id}/...`（设备），相对路径非法；选择器和文件结果通常返回这种形态。`$fs` 也能直接接收公开
-`/fs/...` URL，并逐段 percent-decode，不要只用正则删前缀后把编码串当真实文件名。应用内部保存树路径，
-用户链接与页面指令使用 `/fs` 引用。UI 文档、项目与素材默认都走这里，不另建私有项目库；首页、存档和
-相对资源契约见 [ui-storage.md](ui-storage.md)。
+### `$fs` 路径规则（必须分清两种写法）
 
-## 2. 资源的统一读法
+- **内部树路径**（`$fs` 内部状态、历史记录、文件管理器选中项使用）：
+  - `/cloud/u/{uid}/...`（云空间，含 `/cloud/skills/...` 等云端目录）；
+  - `/{host_id}/...`（某台 Host 的路径；浏览器自身本地存储是 `/<web_host_id>/...`）。
+  - 树路径首段固定为 `cloud` 或真实存在的 `host_id`；首段写成不存在的名字会被当成去连那台主机并报连接失败。
+- **对外引用 `/fs` URL**（用户消息里的链接、`manifest` opener 传参、页面 `open({url})` 传文件）：
+  - `/fs/cloud/u/{uid}/...`、`/fs/{host_id}/...`（含 `/fs/web_<32hex>/...`）。
+- **`$fs` 两种都能收**：`$fs.readFile('/fs/cloud/u/.../a.md')` 和 `$fs.readFile('/cloud/u/.../a.md')` 都行，`$fs` 会自动解码 `%20` 等转义并返回归一后的 `file.path`（树路径）。**不要手写正则去 `/fs` 前缀**，否则编码字符会留在文件名里。
+- 包目录与包 URL 也是两个地址：fs 工具/`$fs` 的**云端包目录**写 `/skills/{id}/...`（对应树路径 `/cloud/skills/{id}/...` 等按 `$fs` 返回为准），**页面入口和 HTTP 服务 URL** 写 `/skills/cloud/{id}`。
 
-普通资源统一：`get(id)`（同步）、`peek(id)`、`state(id)`、`await load(id, options)`、
-`query(params)`（自动首载，模板读 `items` / `loading`）。
+## 2. 四类通信方式：谁对谁说话、怎么写
 
-- `get` 不返回 Promise，不需要预载整表。
-- **页面要释放自己的句柄**：`$scope.addCleanup(() => handle.dispose())`。
-- 查询条件相同的请求会共享，但**每个页面各自释放自己的 handle**。
-- 表单草稿保持局部，**不要直接改共享实体**。
+| 要做什么 | 用什么 | 典型写法 |
+| --- | --- | --- |
+| 页面调自己包的云端接口 | `$fetch` | `await $fetch('api/todos')` 或 `await $fetch('api/add', {method:'POST', body:{title:'x'}})`（相对地址自动补 `/skills/cloud/{id}/api/`） |
+| 页面调其他平台的 HTTP API（仅包 API 前缀有自动身份注入） | 页面内普通 `fetch` / `$mod.$fetch` | 同源 URL 直接调；包外管理接口要求当前登录用户有权限 |
+| AI 调页面里的 `pageDesc` 指令或平台窗口/Profile 命令 | **`ui` 指令** | 在目标 Host（caps 含 `ui`）上执行：`await ui(tab_id, script)`（`js`/`webjs`）或 `ui --tab_id N --script -`（`vsh`），内层脚本调 `open` / `win(id).<指令名>(data)` / `profile(...)` |
+| AI 或页面调设备命令 | `exec` 工具（按 Host 方言）或 `$host` | `exec[vsh]` 直接写 `<alias> <tool> --flag 值`；页面用 `$host.exec` 或 `$host.openTools` 的 `execCall` |
 
-## 3. 四类通道（谁能对谁说话）
+**身份边界**：
+- 页面内 `$fetch`、浏览器 `exec[webjs]` 的同源 `fetch` 带的是**当前浏览器登录用户**身份；`vsh` 内建 `curl` 只对 `/skills/cloud/{id}/api/...` 注入调用方身份。
+- `user_id`、`skill_id` 由服务端注入，客户端传同名参数无效（也不会因此越权）。
+- 身份来自连接本身，**任何工具参数都不能用来冒充别人的 `user_id`**。
 
-| 通道 | 方向 | 载体 | 例子 |
-|---|---|---|---|
-| 技能 HTTP API | Page/Host/Pod ↔ 云端 | 页面同源请求；exec/vsh 内建 curl 请求 `{url_prefix}/api/...` | `$fetch('api/todos')`、设备脚本批量 POST |
-| 平台管理 HTTP | 页面 ↔ 云端 | 同源请求（cookie 身份） | page exec 中 `fetch('/api/skills')`，检查 `res.ok` |
-| 页面指令 | AI ↔ 页面 | 页面声明 `pageDesc.commands`，AI 在 page exec JS 中调用 | `win(id).command(data)` |
-| 设备命令 | AI/页面 ↔ 设备 | vsh 服务命令（MCP/TCP 等），复杂参数走 stdin | `browser snapshot --json` |
+## 3. 页面指令（`pageDesc.commands`）与 `ui` 的对接
 
-**身份**：来自已认证连接，**不能通过工具参数覆盖** user_id、owner 或审批事实；
-云端 API 的 user_id/skill_id 由服务端重写。Page 使用 cookie；Host 使用设备连接身份，Cloud/Pod 使用
-exec 会话身份。自动身份注入只承诺 `/skills/cloud/{skill_id}/api/...`，其它路径或外部 origin 不自动带凭证。
+页面在 `<script setup>` 里用 `pageDesc = {desc, commands: [...]}` 声明自己暴露的指令。对作者只需记住五条用法规则：
 
-**取消**：UI 与 AI 都用原生 exec 取消；设备侧按 Provider 能力传递取消，写入不自动重放。
+1. **handler 签名** `async (data, ctx)`：`data` 是调用方传的对象（如 `{title: '写周报'}`）；`ctx` 只在需要调用来源上下文时使用，通常不用管。参数字段名建议 camelCase 或有意义的短名（工具协议字段如 `path` 保留原名）。
+2. **返回与报错**：直接 `return` 业务对象/数组/字符串（**不要**自己包 `{content: JSON.stringify(...)}`）；失败直接 `throw new Error('清晰的原因')`。AI 在外层经 `ui` 调用时，`ui` 把返回值转成 JSON 字符串正文交回（`JSON.parse` 即得原对象），抛出的错误会作为失败信息返回。
+3. **怎么发现**：AI 在目标 tab 执行 `return await commands()` 拿到 `{name, desc, help, call}` 列表，其中 `help` 写清参数格式最可靠——**每个指令都要认真写 `help`**（例如 `"win(id).todo_add({title: string}) -> {ok, title}"`），`name` 在窗口指令里会是 `<win_id>.<指令名>`。
+4. **怎么调用**：内层用 `win(win_id).todo_add({title: '写周报'})`（`win(id)` 后写真实指令名；**不要**写死成 `win(id).command(data)`，`command` 只是占位符，平台会把它当成叫 `command` 的指令去找而报「Unknown page function」）。无窗口归属的全局命令（如 `open`、`profile`）直接函数调用。
+5. **注册时机**：同页后挂载的同名指令覆盖先挂载的；窗口关闭后对应窗口指令自然不再出现在 `commands()` 中。组件销毁不需要手动去注销指令。
 
-## 4. 页面指令的发现与投递
-
-- 页面在 `<script setup>` 里声明 `pageDesc`（`desc` + `commands[]`）。
-- AI 用 `return await commands()` 发现业务函数，用 `await win(id).command(data)` 调用；handler 签名为 `(data, ctx)`，直接返回对象、数组或字符串。
-- handler 的返回值就是**客户端工具结果**：平台把它写回该次调用的配对结果行，模型下一轮就能看到。同一调用重复提交不重复执行（幂等），handler 要能重入；结果正文为空表示「尚未产出」，别拿它盖掉调用行内容。
-- 同页重复注册由后注册者覆盖；同 session 多标签用 queue 单次投递；子会话沿用父会话通道。
-- 页面/云端/UI **都不接入 MCP 协议**——MCP 只在设备侧。
-
-## 5. 文件与导出（页面常用）
+## 4. 文件常用代码片段（页面内直接可用）
 
 ```js
-// 文本读取统一处理 string | Blob；不要在非字符串时回退成空串
+// 读文本：兼容返回 string 或 Blob 的情况
 readText = async (path) => {
   const r = await $mod.$fs.readFile(path)
   if (typeof r.content === 'string') return r.content
@@ -70,16 +64,18 @@ readText = async (path) => {
   throw new Error('unsupported text content: ' + path)
 }
 
-// 打开文件（平台选择器）
-const pick = await $mod.$fs.pickFiles({ accept: ['.md', '.txt'], multiple: false, start: dir })
-if (pick) { text = await readText(pick.path) }
+// 弹对话框打开文件（start 可用当前目录，或浏览器本地目录前缀）
+const pick = await $mod.$fs.pickFiles({ accept: ['.md', '.txt'], multiple: false, start: currentPath ? parentOf(currentPath) : $mod.$fs.localBase() + '/docs' })
+if (pick) {
+  currentPath = pick.path
+  text = await readText(pick.path)
+}
 
-// 另存为（只返回目标路径，自行写入）
-const target = await $mod.$fs.pickSavePath({ name: current || 'a.md', ext: '.md', start: dir })
-if (target) await $mod.$fs.writeFile(target.path, text)
+// 另存为：选择器只给路径，文件内容由你写入
+const target = await $mod.$fs.pickSavePath({ name: current || 'a.md', ext: '.md', start: $mod.$fs.localBase() })
+if (target) await $mod.$fs.writeFile(target.path, text) // 写文件标准签名：(path, content)
 
-// 一次性交付给外部软件的成品（3D 打印文件、成片等）可直接浏览器下载；
-// 需要继续在平台里加工的产物才经 $fs.pickSavePath 选择位置并 writeFile。
+// 交付给外部软件用的成品（如打印文件、视频）直接触发浏览器下载
 saveBlob = (name, blob) => {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
@@ -89,18 +85,17 @@ saveBlob = (name, blob) => {
 }
 ```
 
-图片/媒体：`const lease = await $mod.$fs.resolve(path)`，使用 `lease.url`，用完 `lease.close()`。
+媒体预览：`const lease = await $mod.$fs.resolve(path)`，把 `lease.url` 赋给图片/播放器，关闭或换图时 `lease.close()`。
 
-## 6. 安全边界
+## 5. 权限与安全边界
 
-- 设备服务命令使用别名本身的命令权限（`grant cmd <alias>`），拒绝时按现有 grant 流程申请。
-- 官方 browser/CUA 以设备权限运行；**原生 fs 规则不隔离浏览器/桌面操作**。
-- 第三方服务默认运行在设备沙箱内；`no_sandbox` 只能由设备所有者在配置中显式设置，技能或工具参数不能借此提权。
-- 页面/云端都不接入 MCP 协议；MCP 仅在 Pod 内部。设备脚本批量调技能 API 走 HTTP，不需要为此增加 MCP。
+- 设备上的自定义命令/服务是否需要授权由设备策略决定：需要时用户或 AI 经 `grant cmd <alias>` / `grant fs <路径>` 走平台授权流程，不在技能里自行绕过。
+- 技能服务默认在设备沙箱里运行；`no_sandbox` 只能由设备所有者设置，包声明和工具参数都不能开启免沙箱。
+- AI 经 `exec` 调用失败时先看错误正文：权限类（`permission_denied` 或提示需要 `grant`）走授权流程；离线/超时类先确认目标 Host 是否还在线（`list_hosts`），不要盲目重复写操作。
 
-## 7. 调试
+## 6. 调试与排错
 
-- 技能 API 三端连通：同一身份在 Host/Pod 用内建 curl 读；有写接口时再做批量写入与读回。
-- 页面挂载失败 → 红色 `[vhtml] ... failed` 占位（不是白屏）。
-- 错误登记：`window.__vhtml_dev.errors`（含代码预览）。
-- 刷新窗口：AI 在 page exec JS 中调用 `reload({id: win_id})`（省略 `id` 刷新活动窗口）；详细日志：`localStorage.debug = 1`。
+- **页面挂载失败**：页面区域会出现红色 `[vhtml] ... failed` 提示框，点开或读文本能看到具体模板错误。
+- **浏览器控制台与日志**：开启 `localStorage.debug = 1` 后能看到更多运行时日志。
+- **AI 发现指令为空**：先确认 `ui(tab_id, ...)` 的 `tab_id` 指向的是目标窗口所在的 tab（先用 `tabs()` 查每个 tab 的 `windows`），再确认目标窗口里的页面已完成加载（刚 `open` 后页面正在异步加载，可稍后重试一次发现）。
+- **刷新某个窗口**：内层 `ui` 代码里调用 `reload({id: win_id})`（省略 `id` 时刷新当前活动窗口）。注意在 `ui` 内层直接写 `reload({id: win_id})`，页面脚本里的变量名按你的上下文替换。

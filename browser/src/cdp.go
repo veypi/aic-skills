@@ -600,6 +600,21 @@ func (b *Browser) TargetSession(targetID string) string {
 	return b.targetSessions[targetID]
 }
 
+// TargetIDForSession 由内部会话 id 反查 target id（用于激活该页面目标）。
+func (b *Browser) TargetIDForSession(session string) string {
+	if session == "" {
+		return ""
+	}
+	b.eventMu.Lock()
+	defer b.eventMu.Unlock()
+	for targetID, candidate := range b.targetSessions {
+		if candidate == session {
+			return targetID
+		}
+	}
+	return ""
+}
+
 // forgetSession 使关闭/分离的会话立即失效，并清除它的当前页身份。
 // onTargetDestroyed 清理已销毁 target 的本地状态并返回它曾经的 session。
 // 不清理的话：targetSessions 残留会让后续 attach 打到死 target（No target

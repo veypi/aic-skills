@@ -480,11 +480,28 @@ func mcpBridgeEnv() []string {
 	}
 }
 
+// packageDriverBinary 只查本包 <pkg>/aic_cua/ 下的驱动二进制，不回退系统 PATH。
+func packageDriverBinary() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	name := "cua-driver"
+	if runtime.GOOS == "windows" {
+		name = "cua-driver.exe"
+	}
+	p := filepath.Clean(filepath.Join(filepath.Dir(exe), "..", "aic_cua", name))
+	if st, err := os.Stat(p); err == nil && !st.IsDir() {
+		return p
+	}
+	return ""
+}
+
 func resolveMCPCommand() []string {
 	if socket := os.Getenv("CUA_DAEMON_SOCKET"); socket != "" {
 		driver := os.Getenv("AIC_CUA_DRIVER_PATH")
 		if driver == "" {
-			driver, _ = exec.LookPath("cua-driver")
+			driver = packageDriverBinary()
 		}
 		if driver != "" {
 			return []string{driver, "mcp", "--embedded", "--socket", socket}
@@ -501,6 +518,7 @@ func resolveMCPCommand() []string {
 	if launcher := os.Getenv("CUA_LAUNCHER_PATH"); launcher != "" {
 		return []string{launcher}
 	}
+	// 只回退到同包 bin/ 目录里的启动器，不全局 LookPath("cua")。
 	exe, err := os.Executable()
 	if err == nil {
 		name := "cua"
@@ -511,9 +529,6 @@ func resolveMCPCommand() []string {
 		if _, err := os.Stat(candidate); err == nil {
 			return []string{candidate}
 		}
-	}
-	if path, err := exec.LookPath("cua"); err == nil {
-		return []string{path}
 	}
 	return nil
 }

@@ -10,11 +10,11 @@ import {planSave, saveDocument} from './save_tx.js'
 const dir = dirname(fileURLToPath(import.meta.url))
 const read = path => readFileSync(join(dir, path), 'utf8')
 
-test('路径判定接受 cloud / page / 任意形态 host，不再反向排除', () => {
+test('路径判定接受 cloud 树路径与 host 形态路径，拒绝已移除的 page 树路径', () => {
   assert.ok(isFsTargetPath('/fs/cloud/u/admin/a.xlsx'))
   assert.ok(isFsTargetPath('/cloud/u/admin/a.xlsx'))
-  assert.ok(isFsTargetPath('/fs/page/a.docx'))
-  assert.ok(isFsTargetPath('/page/a.docx'))
+  assert.ok(!isFsTargetPath('/page/a.docx'))
+  assert.ok(isFsTargetPath('/web_52ba3359d6b7401795da8a0cb0d68eb2/a.docx'))
   // 现行 36 字符 host id（不能按 32 位写死）
   assert.ok(isFsTargetPath('/fs/2e0720b76a9d2696577e5f55d74ae2f40001/Users/veypi/a.xlsx'))
   assert.ok(!isFsTargetPath('a.xlsx'))

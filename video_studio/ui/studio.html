@@ -899,7 +899,7 @@
 <script setup>
   import {starterDoc, defaultTheme, normalizeDoc, uid, waitMediaSeek, waitMediaReady, prepareMedia, easing, easingOf, springPhysics, bezierEasing, interpolate} from './video/engine.js'
   import {pushRecent, loadRecent} from './recent.js'
-  import {ARCHIVE_EXT, ARCHIVE_FORMAT, DEFAULT_DIR, toTree, toRef, parentOf, archiveName, assertArchivePath, assertDocumentRefs, resolveRef, defaultArchivePath, readText, readTextAt, pickerStart} from './archive.js'
+  import {ARCHIVE_EXT, ARCHIVE_FORMAT, toTree, toRef, parentOf, archiveName, assertArchivePath, assertDocumentRefs, resolveRef, defaultArchivePath, readText, readTextAt, pickerStart} from './archive.js'
 
   // ---- 状态 ----
   doc = null            // 当前 video_studio/1 文档对象（真身，proxy）
@@ -1021,7 +1021,7 @@
     saved_index_snap = JSON.stringify(idx, null, 2)
   }
 
-  // ---- 统一文件树：/cloud、/page、/{host_id} 对编辑器完全同构 ----
+  // ---- 统一文件树：/cloud、/{host_id} 对编辑器同构 ----
   // 路径原样交给 $fs：它负责 /fs 引用的解码与端校验，返回的 path 是真实树路径。
   storageReady = () => !!$mod.$fs
   const fsGet = (path) => $mod.$fs.readFile(String(path || ''))      // {ok, content(string|Blob), mime, size, path}
@@ -1094,10 +1094,10 @@
       },
 
       {
-        name: 'new_video', desc: '新建视频存档（path 可选 /fs 路径，省略时用 /fs/page/.video；title/width/height 可选）',
+        name: 'new_video', desc: '新建视频存档（path 可选 /fs 路径，省略时用本地默认目录；title/width/height 可选）',
         help: 'win(id).new_video({path?, name?, title?, width?, height?})',
         handler: async (data) => {
-          const path = data?.path || defaultArchivePath(data?.name || data?.title)
+          const path = data?.path || defaultArchivePath(data?.name || data?.title, $mod.$fs)
           const d = await newArchive(path, {title: data?.title, width: data?.width, height: data?.height})
           return {ok: true, path: toRef(curPath), scenes: d.scenes.length, duration: Math.round(d.scenes.reduce((a, s) => a + s.duration, 0))}
         }
@@ -1603,7 +1603,7 @@
 
   newArchive = async (path, opts = {}) => {
     if (!storageReady()) throw new Error('$fs 不可用，无法保存存档')
-    const target = assertArchivePath(path || defaultArchivePath())
+    const target = assertArchivePath(path || defaultArchivePath('', $mod.$fs))
     const d = starterDoc()
     d.format = ARCHIVE_FORMAT
     d.title = opts.title || archiveName(target) || $t('home.untitled')

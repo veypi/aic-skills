@@ -75,7 +75,7 @@ test('UI guidance points to platform public components and the shared device ser
   assert.match(ui, /v-connect/)
   assert.match(ui, /v-disconnect/)
   assert.match(ui, /v-error/)
-  assert.match(ui, /\$hosts\.openTools/)
+  assert.match(ui, /\$host\.openTools/)
   assert.match(ui, /execCall/)
   assert.match(ui, /permission_denied/)
   assert.match(materials, /<widgets-\*>/)
@@ -182,4 +182,74 @@ test('file UI and page command examples implement what their descriptions promis
   assert.doesNotMatch(createUI, /<v-btn class="cta/)
   assert.match(createUI, /user_prompt/)
   assert.doesNotMatch(createUI, /建一张笔记表和增删查接口/)
+})
+
+test('create teaches unified Host execution and ui/tabs without legacy page channel markers', () => {
+  const walk = (dir) => readdirSync(dir, {withFileTypes: true}).flatMap((entry) => {
+    const path = join(dir, entry.name)
+    return entry.isDirectory() ? walk(path) : [path]
+  })
+  for (const file of walk(root).filter((path) => path.endsWith('.md'))) {
+    const text = readFileSync(file, 'utf8')
+    assert.ok(!text.includes('_host=page'), file + ': retains _host=page')
+    assert.ok(!text.includes('$pageExec'), file + ': retains $pageExec')
+    assert.ok(!text.includes('/fs/page'), file + ': retains /fs/page')
+    assert.ok(!text.includes('page_fs'), file + ': retains page_fs')
+    assert.ok(!/await list\(\)/.test(text), file + ': retains legacy list() window command')
+  }
+  const skill = read('SKILL.md')
+  const device = read('references/device-cli.md')
+  const materials = read('references/materials.md')
+  assert.match(skill, /exec\[webjs\]/)
+  assert.match(skill, /await ui\(0,/)
+  assert.match(skill, /JSON\.parse\(raw\)|JSON\.parse\(await ui\(/)
+  assert.match(skill, /tabs\(\)/)
+  assert.match(skill, /\$fs\.localBase\(\)/)
+  assert.match(device, /exec_lang/)
+  assert.match(device, /exec\[cmd\]/)
+  assert.match(device, /exec\[js\]/)
+  assert.match(device, /exec\[vsh\]/)
+  assert.match(materials, /\$host\.exec/)
+  assert.match(materials, /\$host\.openTools/)
+  assert.doesNotMatch(materials, /\$aicHost|\$hostExec|[^a-zA-Z]\$hosts[^a-zA-Z]|\$host\.list\(|\$clientHost/)
+  assert.doesNotMatch(skill, /exec\[cloud\]/)
+  assert.match(device, /openStream\(\{/)
+  assert.match(device, /net\.Listen/)
+  assert.match(materials, /win\([^)]+\)<指令名\u003e\(data\)|win\([^)]+\)\.\u003c指令名\u003e\(data\)/)
+  assert.match(materials, /`command` 只是占位符|不是固定方法名/)
+})
+
+test('create Profile guide documents component slots, three dock lanes, theme and preview rules as usage', () => {
+  const profile = read('references/ui-profile.md')
+  assert.match(profile, /没有旧 `rules`、没有 `base`、没有 `components`/)
+  for (const needle of ['append', 'config', 'vbind', 'availableSlots', 'preview_clear', 'replace: true', '?profile=none', '"right"', '"bottom"', '--color-*', 'skills/cloud', '/fs/cloud']) {
+    assert.ok(profile.includes(needle), 'ui-profile.md missing ' + needle)
+  }
+  // 对比表明确区分 manifest ui.openers（map、本地 page id）与 Profile openers（数组、skill_id:page_id）
+  assert.match(profile, /ui\.openers.*对象.*map/s)
+  assert.match(profile, /registry\.openers.*数组/s)
+  // 用法手册面向不懂源码的 AI：不引用平台源码内部文件路径或内部函数名
+  assert.doesNotMatch(profile, /ui\/os\/profile|normalizeRegistry|runtimeChain|mergeHydratedWindows/)
+})
+
+test('create runtime docs explain mechanisms without quoting platform source internals', () => {
+  const files = [
+    'SKILL.md', 'references/model.md', 'references/materials.md',
+    'references/ui-profile.md', 'references/device-cli.md',
+  ]
+  for (const name of files) {
+    const text = read(name)
+    assert.doesNotMatch(text, /ui\/assets\/libs|ui\/os\/profile|core\/protocol\/|EPHEMERAL_HOSTS|Method="text"/, name + ': leaks source internals')
+  }
+})
+
+test('cloud-package teaches SKILL.md user-manual rules (usage only, current state only, runnable examples)', () => {
+  const pkg = read('references/cloud-package.md')
+  assert.match(pkg, /SKILL\.md 写作规范（使用手册，不是技术手册）/)
+  assert.match(pkg, /只写最新现状，不写旧版、不做新旧版本对比/)
+  assert.match(pkg, /--help/)
+  assert.match(pkg, /示例必须拿来就能跑/)
+  assert.match(pkg, /不写：平台或本包内部的源码文件路径/)
+  const skill = read('SKILL.md')
+  assert.ok(skill.includes('references/cloud-package.md'), 'SKILL.md must link cloud-package rules')
 })

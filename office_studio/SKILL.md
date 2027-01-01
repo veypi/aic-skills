@@ -10,7 +10,20 @@ icon: fa-solid fa-file-lines
 # Office Studio
 
 Office 文件工作台：在平台窗口里打开真实 office 文件（**零复制**，直接读写 `/fs` 路径的文件本体），
-用户经界面编辑/审阅；AI 在 `exec _host=page` 的 async JS 函数体里经 `win(id).command(data)` 读写**同一份文件**并保存回原路径——AI 的每次操作，用户屏幕上实时可见。页面 handler 接收 `(data, ctx)`，直接返回业务对象，失败抛出明确错误；用 `return await commands()` 发现函数。
+用户经界面编辑/审阅；AI 通过统一 `ui` 页面指令在 `win(id).<真实指令名>(data)` 读写**同一份文件**并保存回原路径——AI 的每次操作，用户屏幕上实时可见。页面 handler 接收 `(data, ctx)`，直接返回业务对象，失败抛出明确错误；在内层脚本用 `return await commands()` 发现指令。
+
+### 调用方式（AI 必读）
+
+文件管理器双击文件或用户点界面可直接打开；AI 主动操作时，用平台 `exec` 在**带 `ui` 能力的浏览器 Host**（`list_hosts` 里 `exec[webjs]` 浏览器行，`ref` 形如 `wxxxx`）上通过外层 `ui(tab_id, 内层脚本)` 调页面指令（`tab_id` 先查 `tabs()` 取工作区 tab，`0` 为默认活跃 tab）。
+
+外层 `exec[webjs]` 模板（`inner` 里避免嵌反引号，内层 handler 返回对象，`ui` 返回 JSON 字符串正文，外层 `JSON.parse` 还原）：
+
+```js
+const inner = "const w = await open({url: '/fs/cloud/u/{uid}/report.docx'}); return await win(w.win_id).status({})"
+return JSON.parse(await ui(0, inner))
+```
+
+（`exec[vsh]` 且 `caps` 含 `ui` 的 Host 上改用 `ui --tab_id <N> --script -`，`stdin` 放内层脚本。）下文指令片段均为**内层脚本内容**，无参指令统一传 `{}`（如 `win(id).status({})`）。
 
 当前支持：
 
@@ -22,8 +35,8 @@ Office 文件工作台：在平台窗口里打开真实 office 文件（**零复
 
 - 首页 → 点击文件（或新建）→ **同窗导航**进入对应编辑器（`excel?url=...` / `word?url=...`）；编辑器顶部「首页」按钮返回
 - 文件管理器双击 xlsx/csv/docx → 根 manifest 的 `ui.openers` 直达对应编辑器（已有窗口则复用；打开统一经 `?url=< /fs 完整路径>` 传参）
-- **窗口复用（AI 操作默认）**：打开文件前先 `await list()` 查已有 Office 窗口（title 含“Office Studio”或 url 含 `/excel`、`/word`）——已有对应编辑器 → **在该窗口内** `await win(id).open({url: '/fs/.../文件'})` 切换，不新开；没有 → 用 `await open({url: '/fs/.../文件'})` 新开**一个**并持续复用；除非用户明确要求（如并排对比），不为新文件新建窗口
-- 打开的文件 = 一个 `/fs/...` 路径（cloud / page / host 任意端，应用不区分），读写全走平台 `$fs`
+- **窗口复用（AI 操作默认）**：打开文件前先在内层 `await tabs()` 取全部 tab 并 `.flatMap(t => t.windows || [])` 查已有编辑器窗口（`url` 含 `/excel` 或 `/word`）——已有对应编辑器窗口 → **在该窗口内** `await win(w.id).open({url: '/fs/.../文件'})` 切换，不新开；没有 → 用 `await open({url: '/fs/.../文件'})` 新开**一个**并持续复用；除非用户明确要求（如并排对比），不为新文件新建窗口
+- 打开的文件 = 一个 `/fs/...` 引用路径（`/fs/cloud/u/{uid}/...` 云盘或 `/fs/{host_id}/...` 设备路径，应用不区分），读写全走页面内平台 `$fs`
 - 保存 = 把文档导出 docx/xlsx/csv **写回打开时的路径**（覆盖原文件）
 
 ## 新建文件
@@ -101,12 +114,12 @@ CSV **文件本体**只承载**值**：没有公式、样式、工作表。Excel
 
 ### Word 典型协作流程（AI 修订 → 人类审阅）
 
-1. 用户/文件管理器打开一份 docx（或 AI `open({url: '/fs/.../合同.docx'})`）
-2. AI `win(id).read_text()` / `win(id).search_text({q})` 定位目标段落
+1. 用户/文件管理器打开一份 docx（或 AI 在内层 `open({url: '/fs/.../合同.docx'})`）
+2. AI `win(id).read_text({})` / `win(id).search_text({q})` 定位目标段落
 3. AI `win(id).replace_text({para: '<id>', find: '...', replace: '...'})` → 页面上出现**红字修订**（用户实时可见）
-4. AI `comment` 在关键处加批注
+4. AI `win(id).comment({...})` 在关键处加批注
 5. 用户在页面上审阅：逐条「接受 AI 修订」/「拒绝全部」，或直接用手工工具修改（同等产生修订）
-6. AI 或用户 `save` 写回原文件
+6. AI 或用户 `win(id).save({})` 写回原文件
 
 ### Word 注意
 
@@ -115,7 +128,7 @@ CSV **文件本体**只承载**值**：没有公式、样式、工作表。Excel
 - `replace_text` 要求**唯一匹配**（同段落内多处相同文本会报 ambiguous，请用 `replace_range` 带范围或更长的 find 文本）
 - 若文档有未接受的修订，`read_text` 读到的是**含修订后的当前文本**（与页面所见一致）
 - AI 每次编辑产生红字修订（除非 `plain:true`）；红字是给人审的，批量自动场景可直接 `accept_all()` 收尾
-- 插入段落的修订在队列中只显示内容条目（段落标记不单列；2026-09-13 起）
+- 插入段落的修订在队列中只显示内容条目（段落标记不单列）
 - **表格操作**：先用 `read_tables` 拿表格结构（含每格段落 id 与空单元格标记）→ `set_cell_text` 填格 / `add_table_row` / `add_table_col`；行修订（`trPr/ins`）与列修订（`cellIns`）的「拒绝」= 删行/删列（引擎自实现）；`insert_table` 为直接插入（不进修订流）。可用 `read_tables` 返回的 `paragraphs[].id` 作为后续锚点（如在单元格内插图）
 - **插图**：`insert_image` 支持 png/jpg/gif/bmp；自动读取原图像素尺寸（超宽自动等比缩至内容宽），`width`/`height` 可显式指定（px，96dpi）；插入为「含图新段落」，锚点段落前/后（表格单元格插图 = 锚定单元格内段落）；默认 AI 红字（`plain:true` 直接插）
 - **段落定位**：页面点击/选区与 `_bk_` id 精确对应（含空段落与表格内段落）；`#docx-host` 容器按页面实例唯一（多窗口同开互不干扰）
@@ -127,11 +140,11 @@ CSV **文件本体**只承载**值**：没有公式、样式、工作表。Excel
 
 ### 样式与格式（批量编写 / 填充文档时必读）
 
-**两条格式继承规则**——2026-09 批量填充《…概要设计说明书》时因忽视它们，出现过成片样式错乱（正文被套标题样式 + 抢占章节编号、全篇正文变斜体、图片段吃编号），事后靠外部脚本修 XML 才恢复：
+**两条格式继承规则**（批量写文档前必须掌握，否则极易出现正文套标题样式/抢编号、占位斜体残留、图片段抢编号）：
 
 1. **插入段落继承锚点格式**：`insert_paragraph` / `insert_image`（及 `set_cell_text({mode: 'append', ...})`）生成的新段落，格式**整体取自锚点段落**——包括段落样式（`pStyle`，如 heading 各层）、自动编号（`numPr`）、行距/缩进，以及字体/字号/**斜体**/加粗等文字属性。（`insert_table` 例外：新表格单元格是干净默认格式——表格文字可能与正文样式不一致，插入后注意目检。）
    - 正文内容用**正文锚点**：拿标题当锚点插正文 → 正文变黑体大标题、还会**抢走章节编号**（现象：正文行首冒出“7.7”式错位编号，后续整篇编号错位）。
-   - 图片用**正文锚点**：图片段会继承锚点样式（2026-09-13 起不再继承直接编号 numPr，但仍可能继承标题字体/缩进等——锚点仍用正文）。
+   - 图片用**正文锚点**：图片段不继承直接编号 numPr，但会继承锚点的字体/缩进等样式——锚点仍用正文。
    - 插标题前先找**同层级**的现存标题作锚点，保证层级一致。
    - **要显式控制格式源时用 `from`**：`insert_paragraph({anchor: '<标题id>', pos: 'after', from: '<正文段落id>', text: '...'})`——新段落格式取自 from 指定段落（**在标题后插正文的推荐做法**）；`insert_image` 同字段。
 2. **替换文字不改变格式**：`replace_text` / `replace_range` / `set_cell_text` 只替换文字、**保留原段落全部格式**。
@@ -155,43 +168,24 @@ CSV **文件本体**只承载**值**：没有公式、样式、工作表。Excel
 | 图片套上标题样式 / 进编号序列 | 图片插入锚点是标题 | 图片用正文锚点（图片段已不继承直接编号 numPr） |
 | 章节编号跳号 / 错位 | 有非标题段落占用了标题样式 | 目检编号序列，发现即修 |
 
-> **插入时**可用 `from` 指定格式源；`style_report()` 可做样式与编号自检；格式的**事后整体修正**（`set_paragraph_format`）仍待后续增强，见 [docs/todo.md](docs/todo.md)。
+> **插入时**可用 `from` 指定格式源；`win(id).style_report({})` 可做样式与编号自检。当前没有批量修改已有段落样式的指令，需要改格式时在新建/插入段落阶段选对 `from` 锚点。
 
-## 开发状态
+## 加载与性能提示
 
-- Phase 0：Excel 打开 / 编辑 / 导出 / 写回闭环已上线（2026-09-11；引擎经 jsDelivr 分发）
-- Phase 1：Word 审阅工作台上线（2026-09-12；docx-core + docx-preview 全 Apache/MIT 许可栈）
-- Phase 1 增强（2026-09-12）：审阅台重设计 —— 右侧面板改为「审阅队列」（修订/批注列表 + 定位跳转 + 逐条接受/拒绝 + 批注删除 + 批量操作）；引擎 bundle 新增 `listRevisions` / `resolveRevisions` / `deleteComment`
-- Phase 1.5（2026-09-12）：**统一首页 + 新建 + 多类型分流** —— `ui/index.html` 重写为统一首页（打开 docx/xlsx、共享最近打开历史、逐条移除/清空）；Excel 编辑器拆出 `ui/excel.html`，Word 编辑器去掉内置首页；「新建表格 / 新建文档」（另存为选路径，保存时落盘）；审阅引擎新增 `insert_paragraph` 虚拟锚点 `@start/@end`（空文档写入），空白模板 `ui/vendor/blank.docx`
-- Phase 1.6（2026-09-13）：**Word 增强** —— 段落渲染映射修复（复杂文档的点击/选区精确到段，含表格内与空段）；新指令 `read_tables` / `set_cell_text` / `add_table_row` / `add_table_col` / `insert_table` / `insert_image`（表格读写、行列编辑、新表与插图）；页内「插入图片」按钮；修复「多窗口只有一个显示」（页面容器改按实例唯一 id）
-- Phase 1.6.1（2026-09-13）：**样式经验文档化** —— 新增「样式与格式（批量编写/填充文档时必读）」节（两条格式继承规则 + 批量填充流程 + 易错现象速查表）——源于《软件质量安全检测子系统-概要设计说明书》批量填充样式事故的复盘
-- Phase 1.7（2026-09-13，部分）：**插入格式源可指定** —— `insert_paragraph` / `insert_image` 支持 `from` 字段（显式指定新段落格式源；引擎透传 docx-core `styleSourceId`；无效 id 报错；返回携带 `styleFrom`）
-- Phase 1.8（2026-09-13）：**工作台加固（审阅 bug 清单修复）** —— `delete_paragraph` / `move_paragraph`（修订式删/移，拒绝即恢复）；`read_text` 分页 / 空段 / 批量寻址；`style_report` 样式与标题编号自检；`insert_image` 图片段不再继承直接编号（防抢编号序列）；`insert_table` 返回表内首/末段与表后锚点；`data` 使用二维数组；插入文本自动清理 ASCII 首尾空白；save 外部修改冲突检测（`force:true` 覆盖）；同文件重复打开防重载 + 首页未保存二次确认；status 增加 dirty/loads/saves 诊断
-- Phase 1.9（2026-12-11）：**CSV 支持** —— Excel 工作台可打开 / 编辑 / 保存 `.csv`（新增 `ui/csv.js` + `ui/csv.test.js`；manifest opener、首页与选择器 accept、`kindOf`（fs_paths / recent）同步认 `.csv`）
-- 路线图与待办详见 **[docs/todo.md](docs/todo.md)**
-
-## 资源分发
-
-引擎与模板资源经 jsDelivr（`gh/veypi/aic-skills`）分发（不占平台带宽）：
-
-- Excel 引擎：`univer-excel.bundle.js`（16MB → gzip 3.7MB）——大文件走**独立资产分支** `office_assets`（`https://cdn.jsdelivr.net/gh/veypi/aic-skills@office_assets/`），页面流式下载并显示 MB 进度（多窗口共享一次下载）；样式 `univer-excel.css` 在 `ui/vendor/`，本地优先加载并等待注入完成后再创建编辑器
-- Word：`ui/vendor/docx-review.bundle.js`（本地优先、CDN 回退；2026-12-27 版：在原审阅能力之上加入线性段落书签插入与线性内部书签清理（消除大文档 O(n²) 卡死）、STORE 免压缩渲染临时包（保存仍 DEFLATE）、图片 Blob URL 替代 base64、容器事件委托与 O(1) 段落索引，源码在 `temps/review-spike/src/`）
-- 空白模板：`ui/vendor/blank.docx`（~10KB；新建 Word 用）
-- Word 页面以 `?v=<ENGINE_V>` 查询参数破缓存（更新 vendor 资源后同步递增）
-
-更新流程：spike 构建（`temps/review-spike`，`node build.mjs`）→ univer 产物提交到 `office_assets` 分支、docx/blank cp 到 `ui/vendor/` → push → purge jsDelivr → 页面 reload。
+- Excel 引擎与 Word 引擎资源首次加载较大（数 MB 至十几 MB），首次打开或刚导航后稍等几秒再调指令；加载中调 `status` 会返回 `loading: true` 与阶段提示。
+- Word 段落 id（`_bk_...`）在当前文档打开周期内稳定；文档被 `reload:true` 重载或外部改写后需重新 `read_text` 获取锚点。
 
 ## 给用户演示（引导脚本）
 
-用户问「这个怎么用」时，在 page exec 里跑下面这段：单窗口先讲首页，再依次导航到 Excel / Word。
-窗口 id 必须从 `open()` 返回值取（`win_id`）。
+用户问「这个怎么用」时，把下面这段作为**内层脚本**经 `ui(tab_id, script)`（或 vsh `ui --script -`）执行（外层模板见上文「调用方式」）：单窗口先讲首页，再依次导航到 Excel / Word。
+窗口 id 从 `open()` 返回值取（`win_id`）。
 
 ```js
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const demo = (await open({url: '/skills/cloud/office_studio'})).win_id
 // 窄窗口下审阅栏靠顶栏「面板」按钮开合；宽窗口里它常驻，click 报错忽略
 const sideToggle = async () => {
-  try { await click({win_id: demo, selector: '.topbar .panel-toggle'}); await sleep(350) } catch (_) {}
+  try { await click({win_id: demo, selector: '.topbar .panel-toggle:not([inert] *)'}); await sleep(350) } catch (_) {}
 }
 // 首页「新建」按钮会弹保存路径选择器（需要用户选路径），脚本改用等价的
 // ?url=<fs 路径>&new=1 直开新建态，不卡模态框
@@ -209,7 +203,7 @@ const steps = [
 for (const s of steps) {
   if (s.goto) { await open({url: s.goto, win: demo}); await sleep(s.wait || 900) }
   if (s.before) await s.before()
-  await highlight({win_id: demo, selector: s.sel, title: s.title, desc: s.desc, wait: 8000})
+  await highlight({win_id: demo, selector: s.sel + ':not([inert] *)', title: s.title, desc: s.desc, wait: 8000})
   await sleep(1700)
   await highlight({win_id: demo, clear: true})
   if (s.after) await s.after()

@@ -81,3 +81,27 @@ func TestDriverBinaryIsNotEmpty(t *testing.T) {
 		t.Fatal("driver binary must be defined for this platform")
 	}
 }
+
+// 包内缺 aic_cua 时绝不回退 PATH 上的 cua-driver 或 /Applications 应用。
+func TestNoSystemFallbackWhenBundleMissing(t *testing.T) {
+	dir := t.TempDir()
+	fake := filepath.Join(dir, driverBinary())
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("AIC_CUA_DRIVER_PATH", "")
+	t.Setenv("AIC_CUA_BUNDLE_DIR", "")
+	// 测试可执行文件所在临时构建目录没有兄弟 aic_cua 目录（若环境异常存在则跳过）。
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkgBundle := filepath.Clean(filepath.Join(filepath.Dir(exe), "..", "aic_cua"))
+	if _, err := os.Stat(pkgBundle); err == nil {
+		t.Skipf("test binary unexpectedly has sibling bundle %s", pkgBundle)
+	}
+	if got := resolveDriver(); got != "" {
+		t.Fatalf("expected empty driver without package bundle, got %q (must not fall back to PATH/system app)", got)
+	}
+}

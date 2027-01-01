@@ -22,8 +22,19 @@ icon: fa-solid fa-chess
 
 ## 开局流程
 
-1. **打开对弈台**：`exec _host=page` 的 async JS 函数体里执行 `const opened = await open({url: '/skills/cloud/{skill_id}'})`（`skill_id` 取自 skill 列表；返回值里带 `win_id` 与该窗口的指令清单 `events`）。
-2. **选游戏**：`await win(opened.win_id).games()` 看有哪些游戏；用 `start({game})` 指定。
+**调用方式（统一 `ui` 指令）**：`list_hosts` 找一台在线、带 `ui` 的浏览器 Host（`exec[webjs]` 浏览器行，`ref` 如 `wxxxx`），在其 `exec` 外层用 `ui(tab_id, innerScript)` 调页面指令。注意：对弈台各指令（`games`/`start`/`status`/`moves`/`rules`/`play`/`resign`/`reset`）**返回的都是字符串正文**（棋盘或规则文本）——外层直接 `return await ui(tab_id, inner)` 把字符串带回，**不要对纯文本 `JSON.parse`**。
+
+外层 `exec[webjs]` 模板（`tab_id` 先用 `tabs()` 查目标工作区 tab，默认 `0`）：
+
+```js
+const inner = "const opened = await open({url: '/skills/cloud/{skill_id}'}); return await win(opened.win_id).status({})"
+return await ui(0, inner)   // 返回文本字符串（或错误抛错）
+```
+
+内层脚本里写：`win(id).<指令名>(data)`（无参指令也可传 `{}`）。`skill_id` 取自 `skills` 查询结果。下文代码片段均为**内层脚本内容**。
+
+1. **打开对弈台**（内层）：`const opened = await open({url: '/skills/cloud/{skill_id}'})`，记下 `win_id`。
+2. **选游戏**：`await win(opened.win_id).games({})` 看有哪些游戏（返回文本清单）。
 3. **绑定席位**：`await win(opened.win_id).start({game: 'gomoku', seat: 'black'})`（seat 缺省时取第一个空缺席位）。
    **绑定后你的会话独占该席位的行动权**；该席位被别的会话占用会报错。
    身份（`ctx.sessionId` / `ctx.agentId`）由平台注入，**不要自己传 `sessionId` / `agentId` 参数**。
@@ -33,7 +44,7 @@ icon: fa-solid fa-chess
 
 > 页面里的「开始对局」按钮 = 人类先手（席位留空由人代打）；AI 之后仍可 `start({seat})` 绑空缺席位加入。
 
-## 指令表（page exec 中经 `win(id).command(data)` 调用）
+## 指令表（内层脚本经 `win(id).<指令名>(data)` 调用）
 
 | 指令 | 说明 |
 | --- | --- |
@@ -43,8 +54,10 @@ icon: fa-solid fa-chess
 | `moves()` | 列出当前待行动席位的**合法走法**（选子困难时先看这个） |
 | `rules()` | 当前游戏的规则与走法格式（也附当前合法走法） |
 | `play({text})` | 走一步棋。只能在**自己的回合**下**自己的席位**，否则报错 |
-| `resign()` | 认输（退出对局） |
-| `reset()` | 清盘归档并解绑双方（开新局用 `start({seat})`） |
+| `resign({})` | 认输（退出对局） |
+| `reset({})` | 清盘归档并解绑双方（开新局用 `start({seat})`） |
+
+> **会话与 Agent 身份**：`exec` 与 `ui` 内层脚本均带 `AIC_USERID`/`AIC_SESSIONID`/`AIC_AGENTID`（环境变量或脚本常量）及指令 handler `ctx.sessionId`/`ctx.agentId`。`start`/`play`/`resign` 自动使用调用方会话与 Agent 身份识别席位归属，**不要也不需传 `sessionId`/`agentId` 参数**（传了也不生效）。
 
 指令是窗口级的——同一页面开两个窗口互不干扰；换窗口请用新的 `win_id`。
 
@@ -114,7 +127,7 @@ icon: fa-solid fa-chess
 
 ## 存档
 
-- 每个游戏一份整档，落在**页面本地 OPFS**：`/page/.games/<game>.json`（当前局 + 席位归属 + 历史归档，cap 50 局）。
+- 每个游戏一份整档，默认落在**云端用户私有空间** `/cloud/u/{uid}/.games/<game>.json`（当前局 + 席位归属 + 历史归档，cap 50 局），全部经页面内 `$fs` 读写，无需手动 `grant fs`。
 - **刷新/重开窗口自动恢复当前局**；已结束的对局在页面「对局历史」里可点开回看终盘。
-- 存档跟随本机浏览器，**换设备不可见**；需要跨端共享时把局面文本存到用户云空间。
-- 整档带格式版本号（`v`）；读到的档结构对不上（规则改了 / 旧版格式）就**丢弃旧局重新开始**，不会让页面起不来。
+- 存档跟随账号云空间，**换浏览器、换设备同样可见**。
+- 整档带格式版本号（`v`）；读到的档结构或版本对不上就自动**丢弃旧局重新开始**，不会让页面起不来。

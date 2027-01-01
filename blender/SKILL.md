@@ -7,10 +7,7 @@ keywords: [blender, 3d, bpy, 建模, 渲染]
 
 # Blender
 
-本包直接接入现成 **Blender MCP**（https://github.com/ahujasid/blender-mcp，上游已更名
-**mcp-for-blender**，`blender-mcp` 现为兼容包装，行为不变）。pod 只按统一 commands 机制启动
-`uvx blender-mcp`，工具名、参数、结果与错误均由上游 MCP 服务提供；本仓不维护自研 addon、
-TCP Provider 或协议桥接。
+本包通过现成 **Blender MCP** 服务（https://github.com/ahujasid/blender-mcp，`uvx blender-mcp`）连接 Blender GUI 内的插件。工具名、参数、结果与错误均由上游 MCP 服务提供；**调用前先用 `blender`（无参）或 `blender <tool> --help` 核对当前设备的实时工具目录与参数 schema**。
 
 链路两段，排查时先分清是哪一段：
 
@@ -20,7 +17,9 @@ pod (blender 命令) ←stdio→ uvx blender-mcp ←TCP:9876→ Blender GUI 内�
 
 ## 安装与连接（可全程脚本化，无需人工点 GUI）
 
-先做只读预检，缺什么补什么：Blender 4.x/5.x GUI 是否安装、`uvx` 是否在 PATH、
+先 `list_hosts` 选一台在线的桌面电脑 Host（`caps` 含 `exec[vsh]`，Blender 需运行在该机器上），`_host` 填它的 `ref` 或 `id`。调用命令被拒时按提示 `grant cmd blender`。
+
+在目标 Host 做只读预检，缺什么补什么：Blender 4.x/5.x GUI 是否安装、`uvx` 是否在 PATH、
 addon 是否已装、9876 是否已监听、`commands list` 是否已注册 blender。
 
 1. **装 uv**：已有 Python 时 `pip install uv` 最省事。uv 只服务于 MCP 服务端
@@ -62,18 +61,14 @@ uvx blender-mcp --help        # 首次拉包；需要网络与代理时先内联
 commands config blender --no-sandbox
 ```
 
-`AIC_BLENDER_EXE`、`AIC_BLENDER_TOKEN` 等旧桥接配置已删除，不再使用。
-
-## Windows 沙箱坑位（2026-11-08 win 实测）
+## Windows 沙箱坑位
 
 - **系统 curl.exe 在沙箱内 HTTPS 必挂**：schannel 报
   `(35) AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS`——受限 token 拿不到
   TLS 凭证，与代理无关。下载改用白名单内的 `python` + urllib（自带 OpenSSL）：
   `urllib.request.build_opener(ProxyHandler({'https': 'http://127.0.0.1:7897'}))`；
   或 nosandbox 提权后用系统 curl（实测 200）。
-- **带空格路径的可执行文件**（如 `C:\Program Files\Git\...`）曾被 exec 身份闸以
-  `not in allowlist` 结构性拒绝（aic-pod 2026-11-08 已修：open 模式跳过身份合法性闸）；
-  旧版本 pod 上遇到就换 python 下载，不要纠结白名单。
+- **路径带空格**（如 `C:\Program Files\...`）：命令行里给可执行文件路径加引号；若遇执行策略/沙箱拒绝，用 python 下载或提权执行，不要纠结白名单。
 - **pip 装到用户目录被拒**（`WinError 5 拒绝访问 AppData\Roaming\Python`）：
   用 exec nosandbox=true 提权重发，触发 owner 审批。
 - **vsh 内建 cp 处理 `C:/...` 路径会报语法错**：跨目录拷贝用 `cmd /c copy /y`；
@@ -131,8 +126,7 @@ grant fs <设备上的绝对工作目录>
   或没点连接（用上面的启动脚本自动化）。
 - **uvx/MCP 段**：`uvx` 不存在先装 uv 并确认 pod PATH；`connection closed ... EOF`
   多为沙箱拦缓存/网络——预热缓存后仍失败就上 `--no-sandbox`；首拉包检查代理。
-- 工具或参数不同：以当前上游工具目录为准，不使用旧版自研桥接的 `doctor/launch/install`
-  或 `AIC_BLENDER_*` 指引。
+- 工具或参数不同：一律以当前 `blender` 无参列表、`blender <tool> --help` 和 `commands info blender --schema` 输出为准；示例中的 `look`、`get_addon_status` 等扩展工具若当前上游未提供，改用 `get_scene_info` 或 `execute_blender_code` 完成同等检查。
 
 ## 验收
 

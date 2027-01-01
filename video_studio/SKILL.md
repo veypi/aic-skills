@@ -31,25 +31,25 @@ icon: fa-solid fa-clapperboard
 
 片架首页提供：**打开存档、新建视频、最近打开、内置实样**。没有打开文档时不进入空白工作台；工作台不重复提供样例和项目弹窗。片架与 Studio 外壳使用大编号、衬线标题、克制分隔和文字动作，场景、舞台、时间轴与导出行为保持不变；窄容器收起次级文件与编辑动作，不把顶栏挤成多行。
 
-1. 打开首页：page exec 中 `await open({url: '/skills/cloud/{skill_id}'})`（HTTP API 与资源用 `url_prefix`）。
-2. 打开已有文件：首页选择器，或在平台文件管理器点击 `.video_studio`；AI 用平台 `open({url: '/fs/.../demo.video_studio'})`，由 manifest opener 进入 Studio。opener 复用已打开的 Studio 窗口时调用其 pageDesc `open`，传入 `{url, paths}`。
-3. 新建：通过 `$fs.pickSavePath` 选择任意 `/fs` 位置；AI 直接调用 `win(id).new_video({path})`，不要先对尚不存在的目标调用 `open`。
+1. 打开首页/操作页面：通过统一 `ui` 指令执行（见下文「打开与操控」的外层包装）。
+2. 打开已有文件：首页选择器，或在平台文件管理器点击 `.video_studio`；AI 在内层脚本用 `open({url: '/fs/.../demo.video_studio'})`（平台 opener 进入 Studio），已打开 Studio 窗口时也可 `win(id).open({url: '/fs/...', paths: ['/fs/...']})`。
+3. 新建：用户可在页面用 `$fs.pickSavePath` 选位置；AI 直接在内层调用 `win(id).new_video({path})`，不要先对尚不存在的目标调用 `open`。
 4. 最近记录只是路径历史；移除/清空不会删除文件。文件移动后用「打开存档」选择新位置。
 5. 样例只读，可「另存为」正式 `.video_studio` 后编辑。
 
 ## 存档与资源
 
-默认新建位置为 `/fs/page/.video/`，也支持 `/fs/cloud/...` 和 `/fs/{host_id}/...`。编辑器只保存当前主文件路径，不关心真实存储端。
+省略路径新建时，默认落在**当前本地 Host 的 `$fs` 树前缀**下（`$fs.localBase() + '/.video/...'`）；也可显式指定 `/fs/cloud/...` 或 `/fs/{host_id}/...`。编辑器只保存当前主文件路径，不关心真实存储端。
 
-`/fs/page` 是当前浏览器的 OPFS 本地存储：不同浏览器之间不共享，切换浏览器后看不到另一个浏览器中的项目。需要跨浏览器继续制作时，使用 `/fs/cloud`，或显式迁移整个项目目录；不要把另一个浏览器里缺少文件误判为新建删除了文件。
+本地默认目录只在当前浏览器/本机可见，不同浏览器之间不共享。需要跨浏览器或跨设备继续制作时，显式写到 `/fs/cloud/u/{uid}/...`（云盘）或迁移整个项目目录；不要把另一个浏览器里缺少文件误判为文件被删除。
 
 ```text
-/fs/page/.video/demo/
-├── demo.video_studio       # format = video_studio/1
-├── assets/                 # 图片、音频、视频、字体等
-├── scenes/scene_1.json     # 可选的场景拆分
-├── brief.md                # 简报/分镜表
-└── beats.json              # 可选的节拍分析产物
+{项目目录}/                        # 推荐云盘位置：/fs/cloud/u/{uid}/video/demo/
+├── demo.video_studio             # format = video_studio/1
+├── assets/                       # 图片、音频、视频、字体等
+├── scenes/scene_1.json           # 可选的场景拆分
+├── brief.md                      # 简报/分镜表
+└── beats.json                    # 可选的节拍分析产物
 ```
 
 - 所有依赖使用相对于主文件目录的路径，如 `assets/cover.png`；禁止绝对路径、`..`、外部 URL 和大体积 base64。
@@ -61,10 +61,18 @@ icon: fa-solid fa-clapperboard
 
 ## 打开与操控
 
-1. 打开页面后，从 `events` 查看 `*_video`、`open`、`save_video`、`save_as_video`、`gen_voice`、`analyze_music`、`run_js`。
-2. 页面指令在 `exec _host=page` 的 async JS 函数体里走 `win(id).command(data)`，路径字段使用 `/fs/...`；需要发现时 `return await commands()`。
-3. AI 可用对应端的 fs 工具直接修改主存档、场景和素材；写完调用 `reload_video`。
-4. `shot_video` 返回截图的 `/fs` 路径，再按该路径所属端读取。
+**外层调用包装**：AI 用平台 `exec` 在带 `ui` 能力的浏览器 Host（`list_hosts` 里 `exec[webjs]` 浏览器行，`ref` 形如 `wxxxx`）上，通过外层 `ui(tab_id, 内层脚本)` 调页面指令（`tab_id` 先查 `tabs()`，`0` 为默认活跃 tab）。页面指令返回对象，`ui` 返回 JSON 字符串正文，外层 `JSON.parse` 还原（内层字符串避免嵌反引号）：
+
+```js
+// 外层 exec[webjs] 示例（exec[vsh] 且带 ui 的 Host 写 ui --tab_id <N> --script -，内层脚本放 stdin）
+const inner = "const w = await open({url: '/skills/cloud/video_studio'}); return await win(w.win_id).list_video({})"
+return JSON.parse(await ui(0, inner))
+```
+
+1. 内层发现指令用 `return await commands()`；指令名见下表（已按当前页面核实）。
+2. 下文代码均为**内层脚本内容**，写法 `win(id).<指令名>(data)`（无参指令也可传 `{}`），路径字段接受 `/fs/...` 引用（如 `/fs/cloud/u/{uid}/...`）或 `$fs` 树路径。
+3. AI 用平台 `fs` 工具（云盘 `_host="cloud"`，`path` 如 `/u/{uid}/...`）直接修改主存档、场景和素材；写完在 Studio 窗口内调 `win(id).reload_video({})` 让页面刷新。
+4. `shot_video` 把截图写进当前存档目录的 `screenshots/` 并返回路径，AI 用 `fs` 工具按路径读取图片。
 
 ## 典型工作流
 
@@ -72,7 +80,7 @@ icon: fa-solid fa-clapperboard
 
 1. **简报**：功能清单、素材盘点、视觉 tokens、数据口径 → 写 `brief.md`；共同创作模式在此与用户确认方向。
 2. **分镜**：能量曲线 + 功能→镜头映射；有强节奏 BGM 先 `analyze_music`；分镜表给用户确认。
-3. **实现**：直接 `win(id).new_video({path: '/fs/.../demo.video_studio'})` → 写主存档/场景 → `reload_video()` → 每场景 `shot_video({frame})` 自检；新建前不要尝试 `open` 不存在的目标。
+3. **实现**：内层 `win(id).new_video({path: '/fs/.../demo.video_studio'})` → 用 `fs` 工具写主存档/场景 → `reload_video({})` → 每场景 `shot_video({frame})` 自检；新建前不要尝试 `open` 不存在的目标。
 4. **声音**：逐场景生成旁白并写入对应 `scene.voice`；画面锁定后钉 SFX 表，人声优先混音。
 5. **终检**：aesthetic-rules 逐条自检 + delegate 独立 subagent 终检。
 6. **交付**：总结时长/场景/亮点，提醒用户点「导出」下载成品。
@@ -86,7 +94,7 @@ icon: fa-solid fa-clapperboard
 | 指令 | 参数 | 说明 |
 |---|---|---|
 | `open` | `{url, paths?}` | 在 Studio 中打开存档并等待加载完成；平台 opener 复用 Studio 窗口时也走此指令。首页不提供打开指令 |
-| `new_video` | `{path?, name?, title?, width?, height?}` | 新建并打开；省略路径时使用 `/fs/page/.video/{名称}/{名称}.video_studio` |
+| `new_video` | `{path?, name?, title?, width?, height?}` | 新建并打开；省略路径时使用本地默认目录（`$fs.localBase()` 下 `.video/{名称}/{名称}.video_studio`） |
 | `save_video` | 无 | 保存当前存档 |
 | `save_as_video` | `{path}` | 另存为并复制素材与附属文件 |
 | `reload_video` | 无 | 重新读取当前主存档、场景与素材 |
@@ -125,7 +133,7 @@ icon: fa-solid fa-clapperboard
 
 ## 给用户演示（引导脚本）
 
-用户问「这个怎么用」时，在 page exec 里跑下面这段：**同一个窗口**先讲片架，再进工作台，需要讲的面板先 `click` 展开、讲完再点回去。
+用户问「这个怎么用」时，把下面这段作为**内层脚本**经 `ui(tab_id, script)` 执行（外层模板见上文）：**同一个窗口**先讲片架，再进工作台，需要讲的面板先 `click` 展开、讲完再点回去。
 窗口 id 必须从 `open()` 返回值取（`win_id`）。
 
 ```js
@@ -135,7 +143,7 @@ const demo = (await open({url: '/skills/cloud/video_studio'})).win_id
 await open({url: '/skills/cloud/video_studio/index', win: demo})
 // 工作台的面板默认全收起（showLeft/showRight/showTimeline = false），index: 0=场景 1=属性 2=时间轴
 const panel = async (index) => {
-  try { await click({win_id: demo, selector: '.panel-switches button', index}); await sleep(350) } catch (_) {}
+  try { await click({win_id: demo, selector: '.panel-switches button:not([inert] *)', index}); await sleep(350) } catch (_) {}
 }
 const steps = [
   {sel: '.homebar', title: '片架',     desc: '「打开存档」读 .video_studio，「新建视频」开空白存档'},
@@ -150,19 +158,19 @@ const steps = [
 for (const s of steps) {
   if (s.goto) { await open({url: s.goto, win: demo}); await sleep(600) }
   if (s.before) await s.before()
-  await highlight({win_id: demo, selector: s.sel, title: s.title, desc: s.desc, wait: 4000})
+  await highlight({win_id: demo, selector: s.sel + ':not([inert] *)', title: s.title, desc: s.desc, wait: 4000})
   await sleep(1800)
   await highlight({win_id: demo, clear: true})
   if (s.after) await s.after()   // 标注完立即收起，别挡住舞台
 }
 
 // 演示播放：所有面板已收起，舞台全宽；点 ▶ 播 5 秒（按钮变 ❚❚，.vd-time 在跳）再暂停
-await click({win_id: demo, selector: '.vd-btn.primary'})
+await click({win_id: demo, selector: '.vd-btn.primary:not([inert] *)'})
 await sleep(300)
-await highlight({win_id: demo, selector: '.vd-time', title: '播放中', desc: '进度 = 当前时间 / 总时长，后半是帧号（30fps）', wait: 2000})
+await highlight({win_id: demo, selector: '.vd-time:not([inert] *)', title: '播放中', desc: '进度 = 当前时间 / 总时长，后半是帧号（30fps）', wait: 2000})
 await sleep(3500)
 await highlight({win_id: demo, clear: true})
-await click({win_id: demo, selector: '.vd-btn.primary'})   // 再点一次暂停
+await click({win_id: demo, selector: '.vd-btn.primary:not([inert] *)'})   // 再点一次暂停
 
 // 收尾不需要再关面板：每个侧栏标注完就收起了
 return {win_id: demo, steps: steps.length}

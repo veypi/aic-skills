@@ -675,22 +675,29 @@
   let suppressSave = false
   let forking = false
 
-  // 新建文档的默认目录（$fs 树路径）；已打开的文档可以是任意 $fs 位置。
-  const sessRoot = () => '/page/ppt/'
-  const globalPath = (rel) => sessRoot() + rel
+  // 新建文档的默认目录（本地 Host 前缀下的 $fs 树路径）；已打开的文档可以是任意 $fs 绝对树路径。
+  const sessRoot = () => {
+    const base = String($mod.$fs?.localBase ? $mod.$fs.localBase() : '').replace(/\/+$/, '')
+    return base + '/ppt'
+  }
+  const fullTree = (p) => {
+    const s = String(p || '').trim()
+    return s.startsWith('/') ? s : sessRoot() + '/' + s.replace(/^\/+/, '')
+  }
+  const encodeSeg = (s) => s.replace(/[%#?\s]/g, c => '%' + c.codePointAt(0).toString(16).toUpperCase().padStart(2, '0'))
+  const globalPath = (p) => '/fs' + fullTree(p).split('/').map(encodeSeg).join('/')
   const lastKey = () => 'ppt_last_open'
   const caseJsonUrl = (id) => 'cases/' + id + '/index.json'        // 新约定：index.json + slides/ 拆分
   const caseJsonUrlLegacy = (id) => 'cases/' + id + '/' + id + '.json'  // 兼容旧的单文件样例
   // 样例资源（图片等）的绝对 URL 基座：组件内 fetch 会被运行时自动加 $mod.scoped 前缀，
   // 但引擎运行时动态创建的 <img> 不走该前缀，必须给绝对路径（{scoped}/cases/...）
   const caseBaseUrl = (id) => String($mod.scoped || '').replace(/\/+$/, '') + '/cases/' + id + '/'
-  // 写文件：统一走 $mod.$fs.writeFile（树路径 = '/page' + 本地绝对路径；string/Blob 通吃，
-  // 父目录自动创建。原 $mod.$page_fs 已并入 $fs，v0.14.5 起不再单独存在）
+  // 写文件：统一走 $mod.$fs.writeFile（$fs 树路径，string/Blob 通吃，父目录自动创建）。
   const fsPut = async (path, blob) => {
     if (!$mod.$fs) throw new Error($t('err.noFsPut'))
     return await $mod.$fs.writeFile(path, blob)   // path 已是 $fs 树路径
   }
-  // 删除文件/目录：统一走 $mod.$fs.remove（树路径 '/page' 前缀；rm 递归语义对齐旧 $page_fs.rm）
+  // 删除文件/目录：统一走 $mod.$fs.remove（$fs 树路径）。
   const fsRm = async (path) => {
     if (!$mod.$fs) throw new Error($t('err.noFsRm'))
     return await $mod.$fs.remove(path)
@@ -882,7 +889,7 @@
     }
   }
 
-  // ---- 会话文件读写（$fs 树路径：/page/...、/cloud/...、/{host_id}/... 同构） ----
+  // ---- 会话文件读写（$fs 树路径：/cloud/...、/{host_id}/... 同构） ----
   // $fs.readFile 读取文本（不存在直接 throw；content string|Blob）
   const readSessionText = async (path) => {
     const r = await $mod.$fs.readFile(String(path || ''))
@@ -899,7 +906,7 @@
     if (!isSplit) {
       const text = JSON.stringify(out, null, 2)
       if (text !== saved_index_snap[rel]) {
-        await fsPut(sessRoot() + rel, new Blob([text], {type: 'application/json'}))
+        await fsPut(fullTree(rel), new Blob([text], {type: 'application/json'}))
         saved_index_snap[rel] = text
       }
       return
@@ -927,7 +934,7 @@
       // 增量保存：序列化内容没变的分页跳过写文件（键含 deck 目录，防跨 deck 污染）
       const text = JSON.stringify(s, null, 2)
       if (saved_snap[dir + ref] !== text) {
-        await fsPut(sessRoot() + dir + ref, new Blob([text], {type: 'application/json'}))
+        await fsPut(fullTree(dir + ref), new Blob([text], {type: 'application/json'}))
         saved_snap[dir + ref] = text
       }
       if (s && s.id) nextRefs[s.id] = ref
@@ -938,7 +945,7 @@
     const indexText = JSON.stringify(out, null, 2)
     const indexChanged = indexText !== saved_index_snap[rel]
     if (indexChanged) {
-      await fsPut(sessRoot() + rel, new Blob([indexText], {type: 'application/json'}))
+      await fsPut(fullTree(rel), new Blob([indexText], {type: 'application/json'}))
       saved_index_snap[rel] = indexText
     }
     // 结构有变化才清理：删除不再被引用的旧分页文件（如编辑器里删页后遗留）+ 过期快照
@@ -947,11 +954,11 @@
         if (k.indexOf(dir) === 0 && !used.has(k.slice(dir.length))) delete saved_snap[k]
       })
       try {
-        const node = await readDir(sessRoot() + dir + 'slides/')
+        const node = await readDir(fullTree(dir + 'slides/'))
         if (node && node.dir && Array.isArray(node.items)) {
           for (const it of node.items) {
             if (!it.dir && /\.json$/i.test(it.name) && !used.has('slides/' + it.name)) {
-              try {await fsRm(sessRoot() + dir + 'slides/' + it.name)} catch (e) { }
+              try {await fsRm(fullTree(dir + 'slides/' + it.name))} catch (e) { }
             }
           }
         }
@@ -1113,7 +1120,7 @@
         if (!picked) return ''
         rel = String(picked.path || '').replace(/\.json$/i, '') + '/index.json'
       } else {
-        rel = sessRoot() + base + '/index.json'
+        rel = fullTree(base + '/index.json')
       }
       cur_kind = 'session'
       cur_case = ''
@@ -1233,7 +1240,7 @@
     }
   }
 
-  // ---- 立即保存（$pageExec ppt_save）；样例不自动保存，此显式调用将样例转为会话文件 ----
+  // ---- 立即保存：写入当前文档文件；样例不自动保存，此显式调用将样例转为会话文件 ----
   saveNow = async () => {
     await flushSave()
     if (cur_kind === 'case') {
@@ -1372,7 +1379,7 @@
     audio.play().catch(() => done(false))
   })
 
-  // ---- pageDesc：AI 在 page exec JS 中经 win(id).command(data) 调用 ----
+  // ---- pageDesc：AI 经 ui 指令在内层脚本用 win(id).<指令名>(data) 调用 ----
   // 路径：接受 /fs 引用或树路径，统一归一为 $fs 树路径（解码逐段进行，与平台一致）。
   const decodeSegment = (segment) => {
     if (!segment.includes('%')) return segment
@@ -1386,12 +1393,11 @@
     if (!raw.startsWith('/fs/')) return raw
     return raw.slice(3).split('/').map(decodeSegment).join('/')
   }
-  const curGlobalPath = () => cur_kind === 'case' ? 'cases/' + cur_path : (cur_path ? '/fs' + cur_path : '')
+  const curGlobalPath = () => cur_kind === 'case' ? 'cases/' + cur_path : (cur_path ? globalPath(cur_path) : '')
 
-  // pageDesc：平台操控面声明；
-  // 内容创建/修改由 AI 直接 fs 读写 /ppt/ 完成，页面指令只管打开、播放与状态
+  // pageDesc：平台操控面声明；内容创建/修改由 AI 直接 fs 读写 JSON 文件完成，页面指令负责打开、播放与状态
   pageDesc = {
-    desc: 'PPT Studio 幻灯片工作台：本地 /ppt/ JSON 文件驱动，页面负责打开、编辑、预览与全屏演示（支持逐页语音讲解脚本）',
+    desc: 'PPT Studio 幻灯片工作台：$fs JSON 文件驱动，页面负责打开、编辑、预览与全屏演示（支持逐页语音讲解脚本）',
     commands: [
       // 页面状态（唯一在未就绪时也可调用的指令）
       {name: 'ppt_status', desc: '页面与当前文档状态',
@@ -1512,7 +1518,7 @@
         handler: async (data) => {
           const raw = fsTree(data?.path || '')
           const name = sanitizeName(data?.name || '') || 'untitled'
-          const rel = raw ? (/\.json$/i.test(raw) ? raw : raw + '/index.json') : (sessRoot() + name + '/index.json')
+          const rel = raw ? (/\.json$/i.test(raw) ? fullTree(raw) : fullTree(raw) + '/index.json') : (sessRoot() + '/' + name + '/index.json')
           const r = await newDeck(rel, data?.title || name)
           return Object.assign({ok: true}, r)
         }},

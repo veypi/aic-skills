@@ -117,14 +117,23 @@ func (s *service) setCastProfile(name string) (castProfileSpec, error) {
 	s.castProfile = name
 	s.castSpec = spec
 	session := s.castSession
+	running := s.castRunning
 	s.castMu.Unlock()
 
-	if b := s.currentBrowser(); session != "" && b != nil && !b.IsClosed() {
-		params := s.castProfileParams()
+	if b := s.currentBrowser(); session != "" && running && b != nil && !b.IsClosed() {
 		go func() {
+			// 切档重启也要与 stop/start 串行，避免与 removePeer 的 stopScreencast 交错。
+			s.castOpMu.Lock()
+			defer s.castOpMu.Unlock()
+			s.castMu.Lock()
+			stillRunning := s.castRunning && s.castSession == session
+			s.castMu.Unlock()
+			if !stillRunning {
+				return
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if _, err := b.Call(ctx, "Page.startScreencast", params, session); err != nil {
+			if _, err := b.Call(ctx, "Page.startScreencast", s.castProfileParams(), session); err != nil {
 				log.Printf("browser: apply cast profile %s failed: %v", name, err)
 			}
 		}()
@@ -165,19 +174,37 @@ func (s *service) addPeer(p *browserStreamPeer) {
 func (s *service) removePeer(p *browserStreamPeer) {
 	s.castMu.Lock()
 	delete(s.castPeers, p)
-	empty := len(s.castPeers) == 0
-	session := s.castSession
 	s.castMu.Unlock()
-	if !empty {
+
+	// 串行化 stop 与并发 switchCast：持锁后复查是否已有新 peer 接入，避免
+	// 「新 peer 以为已在播跳过 start，旧 removePeer 随后把 Chrome 停掉」的交错。
+	s.castOpMu.Lock()
+	defer s.castOpMu.Unlock()
+	s.castMu.Lock()
+	remaining := len(s.castPeers)
+	session := s.castSession
+	running := s.castRunning
+	s.castMu.Unlock()
+	if remaining > 0 {
 		return
 	}
-	log.Printf("browser: no stream peers; stop screencast on %s", session)
-	if b := s.currentBrowser(); b != nil && session != "" {
-		s.stopCast(context.Background(), b, session)
+	if session != "" && running {
+		log.Printf("browser: no stream peers; stop screencast on %s", session)
+		b := s.currentBrowser()
+		if b != nil {
+			opCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			s.stopCast(opCtx, b, session)
+			cancel()
+		}
+	} else {
+		log.Printf("browser: no stream peers on %s", session)
 	}
 	s.castMu.Lock()
-	s.castSession = ""
-	s.castPending = map[uint64]*castPending{}
+	if s.castSession == session {
+		s.castSession = ""
+		s.castRunning = false
+		s.castPending = map[uint64]*castPending{}
+	}
 	s.castMu.Unlock()
 }
 
@@ -397,6 +424,16 @@ func (s *service) expireCast(seq uint64) {
 // 不调 Page.enable：实测在扁平会话下调它会让 Chrome 直接断连（1006），
 // 而 screencast 本身并不需要它。
 func (s *service) startCast(ctx context.Context, b *Browser, session string) error {
+	// headless Chrome 对 document.hidden=true 的后台标签不推 screencast 帧
+	// （实测：新开后标签页把旧搜索页切到后台后 0 帧，activate 后立刻恢复）。
+	// headless 无可见 OS 窗口，激活目标不抢桌面焦点；可见窗口模式保持不激活。
+	if s.opts.Headless {
+		if targetID := b.TargetIDForSession(session); targetID != "" {
+			if _, err := b.Call(ctx, "Target.activateTarget", map[string]any{"targetId": targetID}, ""); err != nil {
+				log.Printf("browser: activate cast target %s failed: %v", targetID, err)
+			}
+		}
+	}
 	_, err := b.Call(ctx, "Page.startScreencast", s.castProfileParams(), session)
 	if err != nil {
 		log.Printf("browser: startScreencast failed: %v", err)
@@ -412,28 +449,45 @@ func (s *service) stopCast(ctx context.Context, b *Browser, session string) {
 	_, _ = b.Call(ctx, "Page.stopScreencast", nil, session)
 }
 
-// switchCast 让画面跟随绑定会话：换页（attach）之后画面要跟着换。
+// switchCast 让画面跟随绑定会话：换页（attach）或新订阅者接入后画面要跟着换。
 func (s *service) switchCast(ctx context.Context, b *Browser, session string) {
 	if session == "" {
 		return
 	}
+	s.castOpMu.Lock()
+	defer s.castOpMu.Unlock()
+	s.switchCastOp(ctx, b, session)
+}
+
+// switchCastOp 是 switchCast 的主体，调用方必须持有 castOpMu。
+func (s *service) switchCastOp(ctx context.Context, b *Browser, session string) {
 	s.castMu.Lock()
-	if s.castSession == session {
+	if s.castSession == session && s.castRunning {
 		s.castMu.Unlock()
 		return
 	}
 	previous := s.castSession
 	s.castSession = session
+	s.castRunning = false
 	s.castPending = map[uint64]*castPending{}
 	s.castMu.Unlock()
 	log.Printf("browser: switch screencast %s -> %s", previous, session)
 
-	if previous != "" {
-		s.stopCast(ctx, b, previous)
+	// 起停共享画面不随单个订阅者断连取消：独立有界超时保证状态最终一致。
+	opCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if previous != "" && previous != session {
+		s.stopCast(opCtx, b, previous)
 	}
-	if err := s.startCast(ctx, b, session); err != nil {
-		s.broadcastControl(browserStreamControl{Type: "error", Error: err.Error()})
+	if err := s.startCast(opCtx, b, session); err != nil {
+		s.broadcastControl(browserStreamControl{Type: "error", Scope: "session", Error: err.Error()})
+		return
 	}
+	s.castMu.Lock()
+	if s.castSession == session {
+		s.castRunning = true
+	}
+	s.castMu.Unlock()
 }
 
 // restartCast 导航之后重启 screencast：换文档会让旧的画面通路失效。
@@ -441,17 +495,31 @@ func (s *service) restartCast(ctx context.Context, b *Browser, session string) {
 	if b == nil || session == "" {
 		return
 	}
+	s.castOpMu.Lock()
+	defer s.castOpMu.Unlock()
+
 	s.castMu.Lock()
 	same := s.castSession == session
 	s.castMu.Unlock()
 	if !same {
-		s.switchCast(ctx, b, session)
+		s.switchCastOp(ctx, b, session)
 		return
 	}
-	s.stopCast(ctx, b, session)
-	if err := s.startCast(ctx, b, session); err != nil {
-		s.broadcastControl(browserStreamControl{Type: "error", Error: err.Error()})
+	s.castMu.Lock()
+	s.castRunning = false
+	s.castMu.Unlock()
+	opCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	s.stopCast(opCtx, b, session)
+	if err := s.startCast(opCtx, b, session); err != nil {
+		s.broadcastControl(browserStreamControl{Type: "error", Scope: "session", Error: err.Error()})
+		return
 	}
+	s.castMu.Lock()
+	if s.castSession == session {
+		s.castRunning = true
+	}
+	s.castMu.Unlock()
 }
 
 // countWritten 记一帧已写到 socket。
@@ -471,14 +539,18 @@ func (s *service) onTargetDestroyed(session string) {
 		return
 	}
 	s.castSession = ""
+	s.castRunning = false
 	s.castPending = map[uint64]*castPending{}
 }
 
 // resetCast 浏览器重启后清掉旧的画面状态。
 func (s *service) resetCast() {
+	s.castOpMu.Lock()
+	defer s.castOpMu.Unlock()
 	s.castMu.Lock()
 	defer s.castMu.Unlock()
 	s.castSession = ""
+	s.castRunning = false
 	s.castPending = map[uint64]*castPending{}
 }
 

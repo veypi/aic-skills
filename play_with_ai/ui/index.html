@@ -168,6 +168,58 @@
       color: var(--text-color-tertiary);
     }
 
+    .stat-ava {
+      width: 34px;
+      height: 34px;
+      flex-shrink: 0;
+      border-radius: var(--radius-full);
+      object-fit: cover;
+      display: inline-grid;
+      place-items: center;
+      font-size: 14px;
+      border: 1px solid var(--border-color);
+    }
+
+    .stat-ava.fallback {
+      background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+      color: var(--color-primary);
+      font-size: 13px;
+      font-weight: 700;
+      border-color: transparent;
+    }
+
+    .stat-ava.ai {
+      background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+      color: var(--color-primary);
+      border-color: transparent;
+    }
+
+    /* 平台 ai-avatar 组件：只传 agent_id，内部自己处理 ico → 默认图标回落 */
+    .ai-ava {
+      --face-fit: cover;
+      display: inline-block;
+      overflow: hidden;
+      border-color: transparent;
+      background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+    }
+
+    .stat-name {
+      min-width: 0;
+      max-width: 96px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: var(--font-size-sm);
+      font-weight: var(--font-weight-medium);
+      color: var(--text-color);
+    }
+
+    .stat-note {
+      padding: 4px 2px 0;
+      font-size: var(--font-size-xs);
+      color: var(--text-color-tertiary);
+    }
+
     .main {
       flex: 1;
       display: flex;
@@ -324,6 +376,58 @@
 
     .seat-who.ai {
       color: var(--color-primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .seat-who.human {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .seat-who.human .user-name {
+      max-width: 140px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .user-ava {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+      border-radius: var(--radius-full);
+      object-fit: cover;
+      border: 1px solid var(--border-color);
+    }
+
+    .user-ava.fallback {
+      display: inline-grid;
+      place-items: center;
+      background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+      color: var(--color-primary);
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .user-ava.ai {
+      display: inline-grid;
+      place-items: center;
+      background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+      color: var(--color-primary);
+      border-color: transparent;
+    }
+
+    .user-ava.ai i {
+      font-size: 8px;
+    }
+
+    .user-ava.sm {
+      width: 14px;
+      height: 14px;
+      font-size: 8px;
     }
 
     .acting {
@@ -418,6 +522,23 @@
       border-radius: var(--radius-md);
       font-size: var(--font-size-xs);
       cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .duel {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .duel-p {
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .duel-vs {
+      color: var(--text-color-tertiary);
+      margin: 0 2px;
     }
 
     .arch:hover {
@@ -486,7 +607,18 @@
             <span class="ava" :style="avaStyle(s)">{{ s.badge }}</span>
             <span class="seat-name">{{ seatLabel(s.id) }}</span>
             <span v-if="s.acting" class="acting">{{ $t('play.acting') }}</span>
-            <span class="seat-who" :class="s.kind" :title="seatTitle(s)">{{ seatWho(s) }}</span>
+            <span class="seat-who" :class="s.kind" :title="seatTitle(s)">
+              <template v-if="s.kind === 'human'">
+                <img v-if="userAvatar(s.userId)" class="user-ava" :src="userAvatar(s.userId)" alt="">
+                <span v-else class="user-ava fallback">{{ userInitial(s.userId) }}</span>
+                <span class="user-name">{{ userName(s.userId) }}</span>
+              </template>
+              <template v-else-if="s.kind === 'ai'">
+                <ai-avatar class="user-ava ai-ava" :agent_id="s.agentId" kind="core"></ai-avatar>
+                <span class="user-name">{{ seatWho(s) }}</span>
+              </template>
+              <template v-else>{{ seatWho(s) }}</template>
+            </span>
             <button v-if="s.kind === 'open'" class="mini" @click="claimSeat(s.id)">{{ $t('play.claim') }}</button>
             <button v-if="s.kind === 'human'" class="mini" @click="releaseSeat(s.id)">{{ $t('play.release') }}</button>
           </div>
@@ -509,12 +641,22 @@
           <span>{{ $t('play.stats_title') }}</span>
           <span class="n">{{ archives.length ? $t('play.history_count', {n: archives.length}) : '' }}</span>
         </div>
-        <div v-for="s in seats" class="stat-row" :title="statText(s.id)">
-          <span class="ava" :style="avaStyle(s)">{{ s.badge }}</span>
-          <div class="stat"><b>{{ statOf(s.id).w }}</b><span>{{ $t('play.stat_win') }}</span></div>
-          <div class="stat"><b>{{ statOf(s.id).l }}</b><span>{{ $t('play.stat_loss') }}</span></div>
-          <div class="stat"><b>{{ statOf(s.id).d }}</b><span>{{ $t('play.stat_draw') }}</span></div>
+        <div v-if="!statsList.length" class="empty">{{ $t('play.stats_empty') }}</div>
+        <div v-for="r in statsList" :key="r.key" class="stat-row" :title="statTitle(r)">
+          <template v-if="r.kind === 'human'">
+            <img v-if="userAvatar(r.userId)" class="stat-ava" :src="userAvatar(r.userId)" alt="">
+            <span v-else class="stat-ava fallback">{{ userInitial(r.userId) }}</span>
+            <span class="stat-name">{{ userName(r.userId) }}</span>
+          </template>
+          <template v-else>
+            <ai-avatar class="stat-ava ai-ava" :agent_id="r.agentId" kind="core"></ai-avatar>
+            <span class="stat-name">{{ agentLabel(r.agentId) }}</span>
+          </template>
+          <div class="stat"><b>{{ r.w }}</b><span>{{ $t('play.stat_win') }}</span></div>
+          <div class="stat"><b>{{ r.l }}</b><span>{{ $t('play.stat_loss') }}</span></div>
+          <div class="stat"><b>{{ r.d }}</b><span>{{ $t('play.stat_draw') }}</span></div>
         </div>
+        <div v-if="statsUnknown" class="stat-note">{{ $t('play.stats_unknown', { n: statsUnknown }) }}</div>
       </div>
 
       <div class="card">
@@ -544,6 +686,21 @@
           <div v-for="a in archives" class="arch" @click="openView(a.id)">
             <span>{{ fmtDay(a.ended_at) }}</span>
             <span>{{ a.result }}</span>
+            <span v-if="a.duel.length" class="duel">
+              <template v-for="(d, i) in a.duel">
+                <span v-if="i === 1" class="duel-vs">{{ $t('play.history_beat') }}</span>
+                <span class="duel-p" :title="archIdTitle(d)">
+                  <template v-if="d.kind === 'human'">
+                    <img v-if="userAvatar(d.userId)" class="user-ava sm" :src="userAvatar(d.userId)" alt="">
+                    <span v-else class="user-ava sm fallback">{{ userInitial(d.userId) }}</span>
+                  </template>
+                  <template v-else-if="d.kind === 'ai'">
+                    <ai-avatar class="user-ava sm ai-ava" :agent_id="d.agentId" kind="core"></ai-avatar>
+                  </template>
+                  <span v-else class="pip" :style="{ background: d.color || 'var(--text-color-tertiary)' }"></span>
+                </span>
+              </template>
+            </span>
             <span class="muted">{{ $t('play.history_moves', {n: a.moves}) }}</span>
           </div>
         </div>
@@ -569,9 +726,13 @@
       if (code === 'push_failed') { $message.warning($t('play.push_failed', p)); return }
       $message.warning($t('play.notice', p))
     }
-    store = createStore({ fs: $mod.$fs, notify })
+    // 默认存档放云端用户私有空间：不依赖任何 host 根目录写权限（/{host_id}/.games 会撞物理 host 根目录硬边界），跨浏览器与设备共享。
+    const archiveUid = String($mod.$auth?.user?.id || '').trim()
+    if (!archiveUid) throw new Error('play_with_ai: 用户身份未就绪，无法定位云端存档目录')
+    store = createStore({ fs: $mod.$fs, dir: '/cloud/u/' + archiveUid + '/.games', notify })
     ai = createAI({ ai: $mod.$ai, notify })
-    manager = createManager({ games: GAMES, store, ai, notify })
+    // me.userId：人类席位的身份（归档/回看时与 AI 的 agent_id 并列展示）
+    manager = createManager({ games: GAMES, store, ai, notify, me: { userId: archiveUid } })
     commands = createCommands({ manager, games: GAMES })
 
     // ===== 界面偏好（本地存储：只存偏好，不存对局） =====
@@ -607,7 +768,8 @@
     seatInfo = {} // seatId → {agentName, model, title}（AI 席位的展示信息）
     moves = []
     archives = []
-    stats = {} // seatId → {w, l, d}（按已归档对局统计）
+    statsList = [] // [{key, kind, userId, agentId, w, l, d}]（按身份聚合的战绩）
+    statsUnknown = 0 // 身份未记录、未计入战绩的已终局数
     moveCount = 0
     selected = null
     candidates = []
@@ -645,14 +807,62 @@
       return model ? `${name} · ${model}` : name
     }
     seatTitle = (s) => {
+      if (s.kind === 'human') {
+        const u = userOf(s.userId)
+        return [u.nickname, u.username, s.userId ? 'user_id: ' + s.userId : ''].filter(Boolean).join('\n')
+      }
       if (s.kind !== 'ai') return ''
       const info = seatInfo[s.id] || {}
-      return [info.agentName, info.model, info.title].filter(Boolean).join(' · ')
+      return [info.agentName, info.model, info.title, s.agentId ? 'agent_id: ' + s.agentId : ''].filter(Boolean).join('\n')
     }
-    statOf = (id) => stats[id] || { w: 0, l: 0, d: 0 }
-    statText = (id) => {
-      const s = statOf(id)
-      return $t('play.stats', { w: s.w, l: s.l, d: s.d })
+    statTitle = (r) => {
+      const lines = [
+        r.kind === 'human' ? userName(r.userId) : agentLabel(r.agentId),
+        r.kind === 'human' ? 'user_id: ' + (r.userId || '—') : 'agent_id: ' + (r.agentId || '—'),
+        $t('play.stats', { w: r.w, l: r.l, d: r.d }),
+      ]
+      return lines.filter(Boolean).join('\n')
+    }
+    agentLabel = (id) => agentOf(id).name || id || 'AI'
+    // AI 身份展示信息走 $ai.agents 响应式资源：get(agentId) 自动拉详情（name 等），就绪后界面自刷新
+    aiSvc = () => (typeof $ai !== 'undefined' && $ai) || ($mod && $mod.$ai) || null
+    agentOf = (id) => {
+      const a = aiSvc()
+      if (!id || !a || !a.agents) return {}
+      try {
+        return a.agents.get(id) || {}
+      } catch (_) {
+        return {}
+      }
+    }
+    // 战绩按身份聚合：人类按 user_id，AI 按 agent_id（同一人换边下也归为一行）
+    aggregateStats = (list) => {
+      const byKey = new Map()
+      let unknown = 0
+      for (const a of list) {
+        const st = a.state
+        if (!st || !st.over) continue
+        let counted = false
+        for (const p of a.players || []) {
+          const key = p.kind === 'ai' && p.agentId ? 'ai:' + p.agentId : p.kind === 'human' && p.userId ? 'user:' + p.userId : ''
+          if (!key) continue
+          counted = true
+          let row = byKey.get(key)
+          if (!row) {
+            row = { key, kind: p.kind, userId: p.userId || '', agentId: p.agentId || '', w: 0, l: 0, d: 0 }
+            byKey.set(key, row)
+          }
+          if (st.winner) {
+            if (p.id === st.winner) row.w++
+            else row.l++
+          } else row.d++
+        }
+        if (!counted) unknown++
+      }
+      const rows = Array.from(byKey.values()).sort(
+        (a, b) => (b.w + b.l + b.d) - (a.w + a.l + a.d) || b.w - a.w || a.key.localeCompare(b.key),
+      )
+      return { rows, unknown }
     }
     fmtTime = (t) => {
       const d = new Date(t)
@@ -661,6 +871,45 @@
     fmtDay = (t) => {
       const d = new Date(t)
       return `${d.getMonth() + 1}/${d.getDate()} ${fmtTime(t)}`
+    }
+    // 历史对局的「双份身份」：人类席位带 user_id，AI 席位带 agent_id（+ session_id 放 title）
+    shortId = (v) => {
+      const s = String(v || '')
+      return s.length > 12 ? s.slice(0, 6) + '…' + s.slice(-4) : s
+    }
+    archSeatName = (p) => (p.nameKey ? $t(p.nameKey) : (p.name || p.id))
+    // 用户资料走 $auth.users 响应式资源：get(uid) 自动按批拉取，头像/昵称就绪后界面自己刷新
+    authSvc = () => (typeof $auth !== 'undefined' && $auth) || ($mod && $mod.$auth) || null
+    userOf = (id) => {
+      const a = authSvc()
+      if (!id || !a || !a.users) return {}
+      try {
+        return a.users.get(id) || {}
+      } catch (_) {
+        return {}
+      }
+    }
+    userAvatar = (id) => userOf(id).avatar || ''
+    userName = (id) => {
+      const u = userOf(id)
+      return u.nickname || u.username || u.name || shortId(id)
+    }
+    userInitial = (id) => (String(userName(id) || '?').slice(0, 1) || '?').toUpperCase()
+    archIdTitle = (p) => {
+      const lines = [archSeatName(p)]
+      if (p.kind === 'ai') {
+        const a = agentOf(p.agentId)
+        if (a.name) lines.push(a.name)
+        lines.push('agent_id: ' + (p.agentId || '—'))
+        lines.push('session_id: ' + (p.sessionId || '—'))
+      } else if (p.kind === 'human') {
+        const u = userOf(p.userId)
+        if (u.nickname || u.username) lines.push(u.nickname || u.username)
+        lines.push('user_id: ' + (p.userId || '—'))
+      } else {
+        lines.push($t('play.history_identity_unknown'))
+      }
+      return lines.join('\n')
     }
 
     // 拉取 AI 席位的展示信息（agent 名字 + 会话模型），只经平台 $ai 资源
@@ -745,27 +994,21 @@
       phase = s.phase
       seats = s.seats
       moves = s.moves
-      archives = s.archives
+      archives = s.archives.map((a) => {
+        const ps = a.players || []
+        const w = a.identified ? ps.find((p) => p.winner && p.kind) : null
+        const l = w ? ps.find((p) => p.id !== w.id && p.kind) : null
+        // duel = [胜方, 败方]：历史行里只显示「胜方头像 打败 败方头像」
+        return { ...a, duel: w ? [w, l].filter(Boolean) : [] }
+      })
       moveCount = s.moveCount
       const win = s.winner ? s.seats.find((x) => x.id === s.winner) : null
       phaseText = s.phase === 'idle' ? $t('play.phase_idle') : s.phase === 'playing' ? $t('play.phase_playing') : win ? $t('play.phase_win', { name: seatLabel(win.id) }) : $t('play.phase_over')
 
-      // 战绩：只统计已归档且已终局的局
-      const next = {}
-      for (const x of s.seats) next[x.id] = { w: 0, l: 0, d: 0 }
-      for (const a of s.archives) {
-        const st = a.state
-        if (!st || !st.over) continue
-        if (st.winner) {
-          for (const id of Object.keys(next)) {
-            if (id === st.winner) next[id].w++
-            else next[id].l++
-          }
-        } else {
-          for (const id of Object.keys(next)) next[id].d++
-        }
-      }
-      stats = next
+      // 战绩：按身份（user_id / agent_id）聚合，只统计已归档且已终局、身份已知的局
+      const st = aggregateStats(s.archives)
+      statsList = st.rows
+      statsUnknown = st.unknown
 
       // 新的一手：清掉选子/悬停，播落子动效与音效
       const key = s.gameId + (viewingId ? ':view' : ':cur')
@@ -1042,7 +1285,7 @@
       draw()
     }
 
-    // ===== pageDesc：AI 在 page exec JS 中经 win(id).command(data) 调用 =====
+    // ===== pageDesc：AI 在 ui 内层 JS 中经 win(id).command(data) 调用 =====
     pageDesc = {
       desc: commands.desc(),
       commands: commands.commands(),

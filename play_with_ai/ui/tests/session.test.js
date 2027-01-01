@@ -139,3 +139,115 @@ test('存档读坏了（load 抛错）也不崩页面', async () => {
   await session.ready
   assert.equal(session.snapshot().phase, 'idle')
 })
+
+const flushMicrotasks = () => new Promise((r) => setTimeout(r, 0))
+
+test('推送失败只报 push_failed 提示，绝不自动重发第二遍推送', async () => {
+  let calls = 0
+  const errors = []
+  const ai = {
+    push: async () => {
+      calls++
+      return false
+    },
+  }
+  const session = createSession({
+    game: gomoku, store: fakeStore(), ai, now: () => 1700000000000,
+    notify: (code) => errors.push(code),
+  })
+  await session.ready
+  session.claimSeat('sess-1', 'agent-1', 'black')
+  await flushMicrotasks()
+  assert.equal(calls, 1)
+  assert.deepEqual(errors, ['push_failed'])
+})
+
+test('推送抛异常也只报 push_failed 提示，不重发推送', async () => {
+  let calls = 0
+  const errors = []
+  const ai = {
+    push: async () => {
+      calls++
+      throw new Error('send timeout')
+    },
+  }
+  const session = createSession({
+    game: gomoku, store: fakeStore(), ai, now: () => 1700000000000,
+    notify: (code) => errors.push(code),
+  })
+  await session.ready
+  session.claimSeat('sess-1', 'agent-1', 'black')
+  await flushMicrotasks()
+  assert.equal(calls, 1)
+  assert.deepEqual(errors, ['push_failed'])
+})
+
+test('存档写失败报 save_failed 提示，不向 AI 席位误发回合推送', async () => {
+  const ai = fakeAI()
+  const errors = []
+  const store = fakeStore()
+  store.save = async () => { throw new Error('disk full') }
+  const session = createSession({
+    game: gomoku, store, ai, now: () => 1700000000000,
+    notify: (code) => errors.push(code),
+  })
+  await session.ready
+  // 认领白方（黑先，认领白方不触发回合推送），随后手动黑方落子触发一次给白方的推送
+  session.claimSeat('sess-white', 'agent-w', 'white')
+  await flushMicrotasks()
+  ai.pushes.length = 0
+  errors.length = 0
+
+  session.perform('black', gomoku.parseAction('H8'), { kind: 'human' })
+  await flushMicrotasks()
+  assert.equal(ai.pushes.length, 1) // 只有正常回合切换的那一次
+  assert.deepEqual(errors, ['save_failed'])
+})
+
+test('归档记录席位身份：AI 记 agent_id + session_id，人类记 user_id', async () => {
+  const store = fakeStore()
+  const session = createSession({ game: gomoku, store, ai: fakeAI(), now: () => 1700000000000, me: { userId: 'u-1' } })
+  await session.ready
+  session.claimSeat('sess-1', 'agent-1', 'black')
+  session.bindHuman('white')
+  session.perform('black', gomoku.parseAction('H8'), { kind: 'ai', sessionId: 'sess-1' })
+  session.perform('white', gomoku.parseAction('H9'), { kind: 'human' })
+  session.resign('white', { kind: 'human' })
+  session.reset()
+  const a = session.snapshot().archives[0]
+  assert.equal(a.identified, true)
+  const black = a.players.find((p) => p.id === 'black')
+  const white = a.players.find((p) => p.id === 'white')
+  assert.equal(black.kind, 'ai')
+  assert.equal(black.agentId, 'agent-1')
+  assert.equal(black.sessionId, 'sess-1')
+  assert.equal(black.winner, true)
+  assert.equal(white.kind, 'human')
+  assert.equal(white.userId, 'u-1')
+  // 落盘的历史条目里也带着身份（换设备读档还在）
+  const doc = await store.load('gomoku')
+  const h = doc.history[doc.history.length - 1]
+  assert.equal(h.executors.black.agentId, 'agent-1')
+  assert.equal(h.executors.white.userId, 'u-1')
+  assert.equal(h.userId, 'u-1')
+})
+
+test('旧档（无身份字段）不伪造身份：identified=false，players 标为未记录', async () => {
+  const state = gomoku.newState()
+  state.over = true
+  state.winner = 'black'
+  const store = {
+    historyCap: 50,
+    load: async () => ({
+      game: 'gomoku', v: 3,
+      current: { id: 'g-cur', state: gomoku.newState(), executors: {}, phase: 'idle', moves: [], resigned: [] },
+      history: [{ id: 'g-old', state, moves: [{ n: 1, seatId: 'black', action: {}, text: 'H8', t: 1 }], winner: 'black', result: '黑方胜', created_at: 1, ended_at: 2 }],
+    }),
+    save: async () => {},
+  }
+  const session = createSession({ game: gomoku, store, ai: fakeAI(), now: () => 1700000000000, me: { userId: 'u-1' } })
+  await session.ready
+  const a = session.snapshot().archives[0]
+  assert.equal(a.identified, false)
+  assert.ok(a.players.every((p) => p.kind === ''))
+})

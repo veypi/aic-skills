@@ -36,7 +36,7 @@ test('toRef 按段编码一次，保留盘符冒号', () => {
 
 test('图片/截图等任意文件路径用 assertFsPath，不做端与长度假设', () => {
   assert.equal(assertFsPath('/fs/2e0720b76a9d2696577e5f55d74ae2f40001/Users/veypi/shot.png'), '/fs/2e0720b76a9d2696577e5f55d74ae2f40001/Users/veypi/shot.png')
-  assert.equal(assertFsPath('/page/tmp/shot.png'), '/page/tmp/shot.png')
+  assert.throws(() => assertFsPath('/page/tmp/shot.png'))
   assert.throws(() => assertFsPath('shot.png'))
   assert.throws(() => assertFsPath('/fs/cloud/u/admin/../shot.png'))
   // '..' 只按整段判：文件名里含 '..' 是合法的文件名，不能误伤。
