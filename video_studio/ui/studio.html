@@ -969,7 +969,7 @@
     document.addEventListener('mouseup', onUp)
   }
 
-  // ---- AI 操控面（pageDesc，page exec 中经 win(id).command(data) 调用）----
+  // ---- AI 操控面（pageDesc，AI 在 ui 内层经 win(id).run_video(data)、win(id).shot_video(data) 等指令调用）----
   // 存档读写只依赖统一 $fs；curPath 是唯一寻址状态
   let saveTimer = 0
   let saveQueue = Promise.resolve()

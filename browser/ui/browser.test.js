@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { ACK_WATCHDOG_MS, BrowserSession, BrowserViewer } from './browser.js';
 
 function makeWorld(hostIds = ['mbp']) {
@@ -533,13 +534,14 @@ test('session schedules reconnect on first-frame timeout and stream error', asyn
   }
 });
 
-// 画面里点了 target=_blank 链接新开一个标签页时，viewer 自动跟随新页，不留在被切后台的旧页。
-test('a single newly opened page target from polling becomes the selected page', async () => {
+// 轮询只刷新列表：新出现的标签（如 AI 后台开页或弹窗）不自动 attach / 抢用户当前观看选择。
+test('polling new page targets refreshes list without changing selection', async () => {
   const { hosts, devices } = makeWorld();
   const session = new BrowserSession(hosts);
   await ready(session);
   const device = devices.get('mbp');
   const oldId = session.state.selectedPageId;
+  const beforeAttach = device.attachCalls;
   const nextPage = { id: 'target-new-popup', title: 'popup', url: 'https://popup.test/', type: 'page' };
   const makeRows = pages => [{ id: 'mbp', name: 'mbp', status: 'ready', error: '', pages }];
   device.pages.push(nextPage);
@@ -547,14 +549,19 @@ test('a single newly opened page target from polling becomes the selected page',
 
   session.onRows(makeRows([...device.pages]));
   await session.queue;
-  assert.equal(session.state.selectedPageId, nextPage.id, '单个新开的标签页应成为当前选中页');
-  assert.equal(session.state.pageUrl, 'https://popup.test/');
-  assert.notEqual(session.state.selectedPageId, oldId);
+  assert.equal(session.state.selectedPageId, oldId, '轮询新增单个标签不得抢选');
+  assert.equal(device.attachCalls, beforeAttach, '轮询新增标签不得触发 attach');
+  assert.ok(session.state.devices[0].pages.some(p => p.id === nextPage.id), '列表本身仍应刷新出新页');
 
-  // 一次轮询同时冒出多个新 target 不自动抢选（例如 AI 批量开后台页）。
-  const curId = session.state.selectedPageId;
   session.onRows(makeRows([...device.pages, { id: 'p-a', title: 'a', url: 'https://a.test/' }, { id: 'p-b', title: 'b', url: 'https://b.test/' }]));
   await session.queue;
-  assert.equal(session.state.selectedPageId, curId, '一次出现多个新页时不得自动切走');
+  assert.equal(session.state.selectedPageId, oldId, '一次出现多个新页同样保持当前选择');
   session.dispose();
+});
+
+test('toolbar reload keeps Chrome page reload semantics; retry entry handles reconnect', () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  assert.match(html, /reload = \(\) => session\.reload\(\)/);
+  assert.doesNotMatch(html, /reload = \(\) => \{[^}]*retryDevices/);
+  assert.match(html, /@click="retryDevices"/);
 });

@@ -721,11 +721,7 @@
     addressFocused = false
     return session.navigate(address)
   }
-  reload = () => {
-    const c = session.connection()
-    if (!session.state.live || !c || c.closed) return retryDevices()
-    return session.reload()
-  }
+  reload = () => session.reload()
   goBack = () => session.goBack()
   goForward = () => session.goForward()
   selectDevice = id => session.selectDevice(id)

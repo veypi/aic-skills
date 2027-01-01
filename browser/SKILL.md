@@ -72,7 +72,7 @@ AI 一律经平台 **`exec` 工具**在目标桌面 Host 上执行（`caps` 为 
 | `dialog_status` / `dialog_answer` | 参数先查 `browser <tool> --help` | 查询与应答页面 alert/confirm/prompt 对话框 |
 | `cast_stats` | — | **只读**查看实时画面链路自检数据（订阅者、帧收发与确认计数、当前画质参数、`hints` 排障建议；健康时 `hints` 为 `[]`），不改状态 |
 
-**页面级作用域约定**：页面级工具都接受可选 `target_id`，留空用当前 `attach` 的页面。页面级调用**不会激活标签页或抢占系统窗口焦点**，新建标签也在后台创建；不要试图用它们把窗口拉到前台。元素引用 `ref` 只在最近一次 `snapshot` 内有效，DOM 变化后重新 `snapshot` 再取 `ref`。
+**页面级作用域约定**：页面级工具都接受可选 `target_id`，留空用当前 `attach` 的页面。页面级调用**不会激活标签页或抢占系统窗口焦点**（唯一窄例外见 §4：headless 实时画面切到另一个 target），新建标签也在后台创建；不要试图用它们把窗口拉到前台。元素引用 `ref` 只在最近一次 `snapshot` 内有效，DOM 变化后重新 `snapshot` 再取 `ref`。
 
 **标准操作闭环**（推荐顺序）：
 
@@ -88,9 +88,9 @@ CDP 例子（对象 `params` 放 `--input`）：
 
 ```sh
 browser cdp --method Page.navigate --input '{"params":{"url":"https://example.com"}}' --json
-# 或在 exec 的 script 里写 browser cdp --method Runtime.evaluate --params - --json，stdin 放 {"expression":"document.title"}
+# 或在 exec 里写 browser cdp --input - --json，stdin 放完整参数对象 {"method":"Runtime.evaluate","params":{"expression":"document.title"}}
 ```
-（`--params -` 从 stdin 读 `params` 对象值；注意 `--params -` 与 `--input -` 不能同时使用 stdin。）
+（`params` 是对象，只能经 `--input` 传；`--input` 里也可以直接同时给 `method` 和 `params`。）
 
 ## 4. 实时画面页面（给用户看的界面）
 
@@ -100,8 +100,9 @@ browser cdp --method Page.navigate --input '{"params":{"url":"https://example.co
 - **画质三档**：`saver`（省流：弱网优先，quality 40、上限 960×540）/ `balanced`（均衡，默认：quality 60、上限 1280×720）/ `sharp`（高清：quality 85、上限 1920×1080）。页面顶栏下拉可切档，多开页面同步档位。
 - **诊断按钮**：顶栏诊断按钮复制一份脱敏报告（不含 token/query、不含画面内容，含 `cast_stats` 与排障提示），便于反馈问题。
 - **自动节能**：页面不可见或无人观看时自动暂停推流，重新可见时自动恢复；画面随动更新，页面静止不产帧是正常的。
+- **选择跟随与刷新入口**：后台轮询只刷新标签列表，不自动切走你当前观看的页面（AI 后台新开标签不会抢画面）；地址栏「重新加载」按钮只重载当前 Chrome 页面；左侧列表顶部的「刷新设备列表」按钮才负责断线重连/重开画面流与刷新设备标签列表（断流排障也看「点击顶部刷新重试」提示）。
 
-**AI 与实时画面配合**：AI 照常使用 `browser` 命令操作；不要为拿画面自己去调 `Page.startScreencast` 抢占 CDP 推流（画面流由 `browser` 服务统一管理，命令操作与人工观看互不冲突）。
+**AI 与实时画面配合**：AI 照常使用 `browser` 命令操作；不要为拿画面自己去调 `Page.startScreencast` 抢占 CDP 推流（画面流由 `browser` 服务统一管理）。唯一例外：headless 模式下实时画面**切换到另一个 target** 起流时，为避免隐藏后台标签不推帧，会在该 headless Chrome 内用 `Target.activateTarget` 激活新 target（只切浏览器内活动标签，不弹 OS 窗口也不抢桌面焦点）；同 target 重起流或导航重启不激活，可见窗口模式始终不激活。
 
 ## 5. 故障排查与验收
 

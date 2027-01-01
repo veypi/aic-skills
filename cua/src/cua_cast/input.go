@@ -480,17 +480,22 @@ func mcpBridgeEnv() []string {
 	}
 }
 
-// packageDriverBinary 只查本包 <pkg>/aic_cua/ 下的驱动二进制，不回退系统 PATH。
+// packageDriverBinary 只查本包发行物目录（AIC_CUA_BUNDLE_DIR 或 <pkg>/aic_cua/）下的驱动二进制，
+// 与启动器 bundleRoot 同口径，不回退系统 PATH。
 func packageDriverBinary() string {
-	exe, err := os.Executable()
-	if err != nil {
-		return ""
+	root := os.Getenv("AIC_CUA_BUNDLE_DIR")
+	if root == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return ""
+		}
+		root = filepath.Join(filepath.Dir(exe), "..", "aic_cua")
 	}
 	name := "cua-driver"
 	if runtime.GOOS == "windows" {
 		name = "cua-driver.exe"
 	}
-	p := filepath.Clean(filepath.Join(filepath.Dir(exe), "..", "aic_cua", name))
+	p := filepath.Join(root, name)
 	if st, err := os.Stat(p); err == nil && !st.IsDir() {
 		return p
 	}

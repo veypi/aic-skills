@@ -33,7 +33,7 @@ icon: fa-solid fa-clapperboard
 
 1. 打开首页/操作页面：通过统一 `ui` 指令执行（见下文「打开与操控」的外层包装）。
 2. 打开已有文件：首页选择器，或在平台文件管理器点击 `.video_studio`；AI 在内层脚本用 `open({url: '/fs/.../demo.video_studio'})`（平台 opener 进入 Studio），已打开 Studio 窗口时也可 `win(id).open({url: '/fs/...', paths: ['/fs/...']})`。
-3. 新建：用户可在页面用 `$fs.pickSavePath` 选位置；AI 直接在内层调用 `win(id).new_video({path})`，不要先对尚不存在的目标调用 `open`。
+3. 新建：用户可在页面用 `$fs.pickSavePath` 选位置；AI 先在内层打开 Studio（`const w = await open({url: '/skills/cloud/video_studio/studio'})`），再用 `win(w.win_id).new_video({path})` 新建（`new_video` 只在 Studio 工作台提供，片架首页没有），不要先对尚不存在的目标调用 `open`。
 4. 最近记录只是路径历史；移除/清空不会删除文件。文件移动后用「打开存档」选择新位置。
 5. 样例只读，可「另存为」正式 `.video_studio` 后编辑。
 
@@ -71,7 +71,7 @@ return JSON.parse(await ui(0, inner))
 
 1. 内层发现指令用 `return await commands()`；指令名见下表（已按当前页面核实）。
 2. 下文代码均为**内层脚本内容**，写法 `win(id).<指令名>(data)`（无参指令也可传 `{}`），路径字段接受 `/fs/...` 引用（如 `/fs/cloud/u/{uid}/...`）或 `$fs` 树路径。
-3. AI 用平台 `fs` 工具（云盘 `_host="cloud"`，`path` 如 `/u/{uid}/...`）直接修改主存档、场景和素材；写完在 Studio 窗口内调 `win(id).reload_video({})` 让页面刷新。
+3. AI 用平台 `fs` 工具（云盘 `_host="cloud"`，`path` 如 `/u/{uid}/...`）直接修改主存档、场景和素材；写完在 Studio 窗口调 `win(w.win_id).reload_video({})` 让页面刷新（`w` 为打开 Studio 的 `open` 返回值）。
 4. `shot_video` 把截图写进当前存档目录的 `screenshots/` 并返回路径，AI 用 `fs` 工具按路径读取图片。
 
 ## 典型工作流
@@ -80,7 +80,7 @@ return JSON.parse(await ui(0, inner))
 
 1. **简报**：功能清单、素材盘点、视觉 tokens、数据口径 → 写 `brief.md`；共同创作模式在此与用户确认方向。
 2. **分镜**：能量曲线 + 功能→镜头映射；有强节奏 BGM 先 `analyze_music`；分镜表给用户确认。
-3. **实现**：内层 `win(id).new_video({path: '/fs/.../demo.video_studio'})` → 用 `fs` 工具写主存档/场景 → `reload_video({})` → 每场景 `shot_video({frame})` 自检；新建前不要尝试 `open` 不存在的目标。
+3. **实现**：内层先 `const w = await open({url: '/skills/cloud/video_studio/studio'})` 打开工作台，再 `win(w.win_id).new_video({path: '/fs/.../demo.video_studio'})` → 用 `fs` 工具写主存档/场景 → `win(w.win_id).reload_video({})` → 每场景 `win(w.win_id).shot_video({frame})` 自检；新建前不要尝试 `open` 不存在的目标。
 4. **声音**：逐场景生成旁白并写入对应 `scene.voice`；画面锁定后钉 SFX 表，人声优先混音。
 5. **终检**：aesthetic-rules 逐条自检 + delegate 独立 subagent 终检。
 6. **交付**：总结时长/场景/亮点，提醒用户点「导出」下载成品。
@@ -94,7 +94,7 @@ return JSON.parse(await ui(0, inner))
 | 指令 | 参数 | 说明 |
 |---|---|---|
 | `open` | `{url, paths?}` | 在 Studio 中打开存档并等待加载完成；平台 opener 复用 Studio 窗口时也走此指令。首页不提供打开指令 |
-| `new_video` | `{path?, name?, title?, width?, height?}` | 新建并打开；省略路径时使用本地默认目录（`$fs.localBase()` 下 `.video/{名称}/{名称}.video_studio`） |
+| `new_video` | `{path?, name?, title?, width?, height?}` | 新建并打开（仅 Studio 页面指令，片架无此指令）；省略路径时使用本地默认目录（`$fs.localBase()` 下 `.video/{名称}/{名称}.video_studio`） |
 | `save_video` | 无 | 保存当前存档 |
 | `save_as_video` | `{path}` | 另存为并复制素材与附属文件 |
 | `reload_video` | 无 | 重新读取当前主存档、场景与素材 |

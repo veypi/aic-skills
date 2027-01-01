@@ -264,34 +264,34 @@ func TestSwitchCastRetriesAfterFailedStart(t *testing.T) {
 	s.castMu.Unlock()
 }
 
-// headless 模式 startCast 先激活目标标签再 startScreencast（隐藏标签不推帧）；
-// 非 headless（可见窗口）不激活，避免抢用户浏览器前台。
-func TestStartCastActivatesOnlyInHeadlessMode(t *testing.T) {
+// startCast 仅在 headless 且 activate=true（切到另一个 target）时先激活再 startScreencast；
+// 同 target 重起流（activate=false）或非 headless（可见窗口）均不激活。
+func TestStartCastActivatesOnlyOnHeadlessTargetSwitch(t *testing.T) {
 	b, methods, mu := startFakeCastCDP(t, func(_ string, reply func(error)) { reply(nil) })
 	b.rememberTargetSession("target-abc", "sess-1")
 
-	headless := newService(launchOptions{Headless: true})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := headless.startCast(ctx, b, "sess-1"); err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	got := append([]string(nil), (*methods)...)
-	*methods = nil
-	mu.Unlock()
-	if len(got) != 2 || got[0] != "Target.activateTarget" || got[1] != "Page.startScreencast" {
-		t.Fatalf("headless startCast methods = %v, want [Target.activateTarget Page.startScreencast]", got)
+	call := func(opts launchOptions, activate bool) []string {
+		s := newService(opts)
+		if err := s.startCast(ctx, b, "sess-1", activate); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		got := append([]string(nil), (*methods)...)
+		*methods = nil
+		return got
 	}
 
-	visible := newService(launchOptions{Headless: false})
-	if err := visible.startCast(ctx, b, "sess-1"); err != nil {
-		t.Fatal(err)
+	got := call(launchOptions{Headless: true}, true)
+	if len(got) != 2 || got[0] != "Target.activateTarget" || got[1] != "Page.startScreencast" {
+		t.Fatalf("headless switch startCast methods = %v, want [Target.activateTarget Page.startScreencast]", got)
 	}
-	mu.Lock()
-	got = append([]string(nil), (*methods)...)
-	mu.Unlock()
-	if len(got) != 1 || got[0] != "Page.startScreencast" {
+	if got = call(launchOptions{Headless: true}, false); len(got) != 1 || got[0] != "Page.startScreencast" {
+		t.Fatalf("headless same-target restart methods = %v, want only Page.startScreencast", got)
+	}
+	if got = call(launchOptions{Headless: false}, true); len(got) != 1 || got[0] != "Page.startScreencast" {
 		t.Fatalf("visible startCast methods = %v, want only Page.startScreencast", got)
 	}
 }

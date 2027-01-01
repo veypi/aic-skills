@@ -1,6 +1,6 @@
 // 页面指令层：AI 经窗口指令与对局交互（与人类点击最终都走 session.perform）。
 //
-// AI 在 ui 内层 JS 中通过 win(id).command(data) 调用；业务数据直接返回。
+// AI 在 ui 内层 JS 中通过 win(id).start(data)、win(id).play(data) 等真实指令调用；业务数据直接返回。
 
 export function createCommands({ manager, games }) {
   const gameOf = (id) => games.find((g) => g.id === id)

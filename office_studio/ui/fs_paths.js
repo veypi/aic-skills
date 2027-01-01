@@ -23,7 +23,7 @@ const SEG_ESCAPE = /[%#?\s]/g
 const encodeSegment = (segment) =>
   segment.replace(SEG_ESCAPE, char => '%' + char.codePointAt(0).toString(16).toUpperCase().padStart(2, '0'))
 
-/* 内部树路径的固定根：cloud（云端）、page（页面本地） */
+/* 内部树路径的固定根：cloud（云端）；其余首段为具体 host id（含 web_<32hex>） */
 const TREE_ROOTS = new Set(['cloud'])
 
 /* host 段：平台设备 id（当前 36 位十六进制 + 4 位数字），只做形态判定不校验长度 */

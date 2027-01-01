@@ -91,7 +91,7 @@ Boundary (contract truth: aic `docs/reference/skill.md`):
   `$client`, `$skills`, `$fs`) are documented by `create`; keep `create` aligned whenever a
   contract changes — it is what other authors copy.
 - When the device tool surface changes (e.g. upstream MCP pins), update `browser/`/`cua/`
-  prose and their skill `version:` in the same change.
+  prose in the same change; their skill `version:` is bumped only at a coordinated release.
 
 ## Build, test, verify
 

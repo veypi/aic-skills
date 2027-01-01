@@ -18,9 +18,16 @@ test('模型是 .3dm 单文件，路径判定交给 $fs', () => {
     assertModelPath('/fs/2e0720b76a9d2696577e5f55d74ae2f40001/Users/veypi/bracket.3dm'),
     '/fs/2e0720b76a9d2696577e5f55d74ae2f40001/Users/veypi/bracket.3dm',
   )
+  // 浏览器本地 Host 的 web_<32hex> 树路径（含下划线）与 /fs 引用都必须接受。
+  const webTree = '/web_52ba3359d6b7401795da8a0cb0d68eb2/models/bracket.3dm'
+  assert.equal(assertModelPath(webTree), webTree)
+  assert.equal(assertFsPath('/fs/web_52ba3359d6b7401795da8a0cb0d68eb2/models/shot.png'), '/fs/web_52ba3359d6b7401795da8a0cb0d68eb2/models/shot.png')
   // 带空格的路径交给 $fs 解码，这里不再当字面文件名处理。
   assert.equal(assertModelPath('/fs/cloud/u/admin/my%20model.3dm'), '/fs/cloud/u/admin/my%20model.3dm')
   assert.throws(() => assertModelPath('part.3dm'))
+  assert.throws(() => assertModelPath('/page/models/bracket.3dm'))
+  assert.throws(() => assertModelPath('/short/a.3dm'))
+  assert.throws(() => assertModelPath('/web_/a.3dm'))
   assert.throws(() => assertModelPath('/fs/cloud/u/admin/part.js'))
   assert.throws(() => assertModelPath('/fs/cloud/u/admin/../part.3dm'))
 })

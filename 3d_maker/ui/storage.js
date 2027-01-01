@@ -66,7 +66,7 @@ export function assertFsPath(path) {
   if (value.split('/').some(segment => segment === '..')) invalidPath('A full /fs file path is required')
   // /fs/... 是对外引用形态，/cloud 或 /{host_id}/... 是树路径形态，两者都接受；
   // 路径判定交给 $fs（它负责解码与端校验），这里只拦明显非法值。
-  if (!/^\/fs\/[^/]+\/.+/.test(value) && !/^\/(cloud|[0-9a-z-]{8,})\//i.test(value)) {
+  if (!/^\/fs\/[^/]+\/.+/.test(value) && !/^\/(cloud|[0-9a-z][0-9a-z_-]{7,})\//i.test(value)) {
     invalidPath('A full /fs file path is required')
   }
   return value

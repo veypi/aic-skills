@@ -630,26 +630,14 @@ export class BrowserSession {
   }
 
   onRows(rows) {
-    const prevRow = this.device();
-    const prevIds = prevRow && prevRow.status === 'ready' ? new Set(prevRow.pages.map(p => p.id)) : null;
     this.state.devices = rows.map(row => ({ ...row, pages: [...row.pages] }));
     if (!this.device()) {
       this.state.selectedPageId = '';
       this.state.pageUrl = '';
     }
-    // 人在画面里点了 target=_blank 链接时浏览器会新开并切到新标签；若不及时跟过去，
-    // viewer 会死盯着被切到后台的旧标签（隐藏标签不出帧）。只跟随恰好新增 1 页的轮询，
-    // 首次载入/批量新增/动作进行中不抢选择。
-    const nextRow = this.device();
-    let openedId = '';
-    if (prevIds && nextRow && prevRow.id === nextRow.id && !this.state.busy && !this.closed) {
-      const added = nextRow.pages.filter(p => !prevIds.has(p.id));
-      if (added.length === 1 && added[0].id !== this.state.selectedPageId) openedId = added[0].id;
-    }
     this.ensureSelection();
     this.syncViewer();
     this.changed(this.state);
-    if (openedId) this.selectWindow(nextRow.id, openedId).catch(() => {});
   }
 
   // 只有空闲列表刷新才能修复外部关闭造成的失效选择。动作期间的旧列表

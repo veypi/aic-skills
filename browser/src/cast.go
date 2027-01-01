@@ -423,11 +423,11 @@ func (s *service) expireCast(seq uint64) {
 //
 // 不调 Page.enable：实测在扁平会话下调它会让 Chrome 直接断连（1006），
 // 而 screencast 本身并不需要它。
-func (s *service) startCast(ctx context.Context, b *Browser, session string) error {
-	// headless Chrome 对 document.hidden=true 的后台标签不推 screencast 帧
-	// （实测：新开后标签页把旧搜索页切到后台后 0 帧，activate 后立刻恢复）。
-	// headless 无可见 OS 窗口，激活目标不抢桌面焦点；可见窗口模式保持不激活。
-	if s.opts.Headless {
+// activate 只在画面切换到另一个 target 时为 true：headless Chrome 对 document.hidden=true
+// 的后台标签不推 screencast 帧（实测切走即 0 帧，activate 后恢复），窄例外仅限 headless 切 target。
+// 同 target 重起流（导航/重试）与可见窗口模式一律不激活，不干扰 AI 的页面绑定。
+func (s *service) startCast(ctx context.Context, b *Browser, session string, activate bool) error {
+	if activate && s.opts.Headless {
 		if targetID := b.TargetIDForSession(session); targetID != "" {
 			if _, err := b.Call(ctx, "Target.activateTarget", map[string]any{"targetId": targetID}, ""); err != nil {
 				log.Printf("browser: activate cast target %s failed: %v", targetID, err)
@@ -479,7 +479,7 @@ func (s *service) switchCastOp(ctx context.Context, b *Browser, session string) 
 	if previous != "" && previous != session {
 		s.stopCast(opCtx, b, previous)
 	}
-	if err := s.startCast(opCtx, b, session); err != nil {
+	if err := s.startCast(opCtx, b, session, previous != session); err != nil {
 		s.broadcastControl(browserStreamControl{Type: "error", Scope: "session", Error: err.Error()})
 		return
 	}
@@ -511,7 +511,7 @@ func (s *service) restartCast(ctx context.Context, b *Browser, session string) {
 	opCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	s.stopCast(opCtx, b, session)
-	if err := s.startCast(opCtx, b, session); err != nil {
+	if err := s.startCast(opCtx, b, session, false); err != nil {
 		s.broadcastControl(browserStreamControl{Type: "error", Scope: "session", Error: err.Error()})
 		return
 	}
