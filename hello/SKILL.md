@@ -1,6 +1,6 @@
 ---
 name: hello
-version: 1.0.1
+version: 1.0.2
 description: 普通原生 CLI 示例：参数、stdin、工作目录和取消。
 ---
 

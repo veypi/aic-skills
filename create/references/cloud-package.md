@@ -35,7 +35,7 @@ example/
 | 字段 | 说明 |
 | --- | --- |
 | `name` | 必填，**必须与注册表行的 name 完全一致**（内建包还须等于目录名） |
-| `version` | 内容版本，数字点分（`1.0.0`）；日常修改不主动 bump，只有用户明确确定发版时才统一修改。普通公开包的 release 规则见 publishing；官方内嵌包还用它组成 `skills.builtin` 指纹 |
+| `version` | 包元数据展示用的内容版本（数字点分如 `1.0.0`）；日常修改不主动 bump。普通公开包的发布版本标识是发版时选定的 **git tag 名**（建议 tag 与 frontmatter `version` 保持一致如 `v0.1.0` 对应 `0.1.0`，平台不强制相等）；官方内嵌包用 `version` 组成 `skills.builtin` 指纹 |
 | `nickname` | 列表里显示的名字 |
 | `description` | 一句话说明"什么时候用"——这是 AI 检索技能的主要依据 |
 | `keywords` | 关键词列表 |
@@ -161,7 +161,7 @@ grant fs /skills/{skill_id}
 | 数据 | 自己的运行库随改随生效 | 发布**不带数据**，公开库从空开始 |
 | 更新 | 直接改文件 | 发新版本 |
 
-同一 (owner, name) 的私有行与公开行是**两行**——同名是常态。发布细节见 [publishing.md](publishing.md)。
+同一 (owner, name) 的私有行与公开行是**两行**——同名是常态。私有行在创建（`POST /api/skills`）和 fork 时**已自动 `git init` 并带基线 commit**；`.git` 位置随实例文件后端而异（S3/`postgres` 后端托管在包目录外，`local` 后端就在包目录内；统一用 `git rev-parse --is-inside-work-tree` 判断仓库）。发布时从私有仓库选一个已打好的 git tag 发版（`POST /api/skills/releases` 只传 `{source, tag}`），详见 [publishing.md](publishing.md)。
 
 ## 8. 高频坑
 
@@ -172,8 +172,10 @@ grant fs /skills/{skill_id}
 5. 页面里手拼 id → fork 后 404；页面用相对 API，Host/Pod 脚本把 `url_prefix` 作为参数或配置传入。
 6. 把设备二进制塞进 `bin` → 包体超限且违反契约（只入库源码）。
 7. 页面自带 `env.js` → 平台有固定出口，不生效。
-8. 发布时把私有行里的运行库/临时文件一起打包 → 审核拒绝。
+8. 把临时产物/密钥提交进 git 后又按该 commit 打 tag 发版 → 发版只按 tag tree 打包，tag 里的文件会全部进包；未 commit 的工作区脏改动则不会进包。
 9. 只做 index、其它导航目标没进 `ui.pages` → 点击可能跳到技能详情；所有计划路由先登记并放可返回的占位页。
+10. 发版 `POST /api/skills/releases` 漏传 `tag`、tag 不存在/不合法或 tag 名已消耗 → 400；请求体只传 `{source, tag}`，多传旧 `version` 字段会被服务端**静默忽略（不报错）**并按 `tag` 正常发版。正确姿势是先 `git add -A && git commit` 再 `git tag v0.1.0`，然后提交 `{"source":"<私有行id>","tag":"v0.1.0"}`。
+11. 用 `ls` / `test -d .git` 判断私有包是否 git 仓库 → S3 托管模式下 `.git` 不在工作区里，改用 `git rev-parse --is-inside-work-tree`；审批被拒后拿同一个 tag 重提 → tag 标识已消耗被拒（平台不会删 tag），须打新 tag 名重发。
 
 ## 9. 验收
 

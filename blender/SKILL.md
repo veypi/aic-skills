@@ -1,6 +1,6 @@
 ---
 name: blender
-version: 0.3.7
+version: 0.3.8
 description: 通过现成 Blender MCP 服务查看场景、渲染和执行 Python；含可脚本化的安装连接流程、Windows 沙箱坑位与分层排查。
 keywords: [blender, 3d, bpy, 建模, 渲染]
 ---

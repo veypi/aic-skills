@@ -1,6 +1,6 @@
 ---
 name: cua
-version: 1.4.3
+version: 1.4.4
 description: 通过设备上的 CUA 驱动操作桌面电脑（macOS/Windows/Linux）的应用、原生窗口与浏览器，并提供实时桌面画面查看与人工控制界面。
 ---
 

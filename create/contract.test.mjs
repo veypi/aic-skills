@@ -60,10 +60,26 @@ test('UI packages confirm a navigable static mock before business wiring', () =>
   assert.match(pkg, /多页 UI 在设计阶段就把全部计划路由登记进来/)
 })
 
-test('publishing freezes versions until the user chooses a release', () => {
+test('publishing uses user-managed git tags and tag-only release snapshots', () => {
   const publishing = read('references/publishing.md')
   assert.match(publishing, /不随每次修改 bump 版本号/)
   assert.match(publishing, /只有用户明确确定发版时，才统一修改版本号并提交/)
+  assert.match(publishing, /POST \/api\/skills\/releases/)
+  assert.match(publishing, /不要传 `version` 字段/)
+  assert.match(publishing, /静默忽略/)
+  assert.match(publishing, /漏传 `tag` 或 tag 不存在\/不合法都会直接回 400/)
+  assert.doesNotMatch(publishing, /传 `version` 字段，后端不再接受它/)
+  assert.match(publishing, /git tag/)
+  assert.match(publishing, /git rev-parse --is-inside-work-tree/)
+  assert.match(publishing, /只读 tag 指向的 commit tree 快照/)
+  assert.match(publishing, /不会删除你的 git tag/)
+  assert.doesNotMatch(publishing, /\{source, name\?, version\}/)
+  assert.doesNotMatch(publishing, /流式打包私有行目录/)
+  const pkg = read('references/cloud-package.md')
+  assert.match(pkg, /自动 `git init`/)
+  assert.match(pkg, /`\{source, tag\}`/)
+  assert.match(pkg, /静默忽略/)
+  assert.doesNotMatch(pkg, /传 `version` 或漏传 `tag` → 400/)
 })
 
 test('UI guidance points to platform public components and the shared device service', () => {

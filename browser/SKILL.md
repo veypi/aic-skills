@@ -1,6 +1,6 @@
 ---
 name: browser
-version: 1.2.19
+version: 1.2.20
 description: 用设备上的独立 Chrome 实时查看与操作网页：AI 用 browser 命令经 CDP/快照/引用点击与填表驱动浏览器，实时画面页供人观看与键鼠接管。
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: create
-version: 1.0.23
+version: 1.0.24
 nickname: create 技能包
 description: 创建或修改 AIC 扩展时使用——把需求拆成云端技能包与数据、界面组件与页面指令、桌面 Profile（档案/主题/打开方式）和设备命令/批处理脚本，按统一 Host 模型选执行目标与调用方式；平台自身代码开发或纯对话即可完成的不使用。
 keywords: [create, 扩展, 技能包, 界面, Profile, 档案, 规则, 设备, Host, 命令, 服务, 模板, API, 批处理]
@@ -176,4 +176,4 @@ return await res.json()   // 得到 {skill_id, url_prefix}
 | `references/ui-storage.md` | 文件型/项目型存档的 `$fs` 契约、opener 与打开/保存流程 | 做编辑器、工作台时 |
 | `references/ui-profile.md` | 新 Profile：openers、aliases、完整组件 slots、dock、theme 与预览写入流程 | 定制桌面或组件时 |
 | `references/device-cli.md` | Host 方言、`manifest` 服务声明、构建安装、命令参数与 `openStream` 服务流 | 做设备脚本、命令或服务时 |
-| `references/publishing.md` | 发布、版本号与模块/技能两套版本面 | 准备发布或 bump 版本前 |
+| `references/publishing.md` | 私有包 git 工作流、选 tag 发版（`{source, tag}`）、tag 消耗与重发规则 | 提交私有包改动、打 tag 或发布前 |
