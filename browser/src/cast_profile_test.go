@@ -152,6 +152,7 @@ func TestSetCastProfileBroadcastsAndAppliesCDP(t *testing.T) {
 	s := newService(launchOptions{})
 	s.browser = b
 	s.castSession = "page-session-9"
+	s.castRunning = true
 	left, right := net.Pipe()
 	defer left.Close()
 	defer right.Close()

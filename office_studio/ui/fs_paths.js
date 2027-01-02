@@ -1,13 +1,13 @@
 /* fs_paths.js — Office Studio 路径形态判定与路由任务解析
  *
- * 契约（create/references/ui-storage.md §3/§6）：
- *   - 对外引用是 /fs URL；内部状态是完整树路径（/cloud/... 、/page/... 、/{host_id}/...）。
+ * 契约（$fs 树路径约定）：
+ *   - 对外引用是 /fs URL；内部状态是完整树路径（/cloud/... 、/{host_id}/...）。
  *   - $fs 两种形态都接受，/fs 形态由 $fs 自行 percent-decode；应用只转换一次。
  *   - 文件管理器 opener 的首资源经 ?url= 传入，页面必须在 <script active> 里读当前
  *     query.url 并真正读取内容。
  *
  * 本模块只回答「这串东西像不像一个可交给 $fs 的文件路径」——协议解析、端路由、
- * percent-decode 全部由 $fs 负责。判定刻意宽松：cloud / page / 任意长度的
+ * percent-decode 全部由 $fs 负责。判定刻意宽松：cloud / 任意长度的
  * host 段都接受，不按 host id 长度写死（平台改 id 形态时不必改这里）。
  *
  * 路径规则与平台契约同源（create/references/ui-storage.md §3/§6），另有两份
@@ -23,8 +23,8 @@ const SEG_ESCAPE = /[%#?\s]/g
 const encodeSegment = (segment) =>
   segment.replace(SEG_ESCAPE, char => '%' + char.codePointAt(0).toString(16).toUpperCase().padStart(2, '0'))
 
-/* 内部树路径的固定根：cloud（云端）、page（页面本地） */
-const TREE_ROOTS = new Set(['cloud', 'page'])
+/* 内部树路径的固定根：cloud（云端）；其余首段为具体 host id（含 web_<32hex>） */
+const TREE_ROOTS = new Set(['cloud'])
 
 /* host 段：平台设备 id（当前 36 位十六进制 + 4 位数字），只做形态判定不校验长度 */
 const HOST_SEGMENT = /^[0-9a-z][0-9a-z_-]{15,63}$/i

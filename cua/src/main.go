@@ -3,9 +3,9 @@
 // 这个包只是官方 CuaDriver 的预装启动器：可执行文件的解析规则全部在本包内，
 // pod 不需要知道 cua 是什么（统一 commands 机制按 manifest 拉起本程序）。
 //
-// 解析顺序：AIC_CUA_DRIVER_PATH → 发行物 bundle（AIC_CUA_BUNDLE_DIR 或包根的
-// aic_cua/ 目录）→ PATH → macOS 的 /Applications/CuaDriver.app（退路）。
-// 包内纯二进制使用 embedded 模式；显式路径、PATH 与系统 app 使用 standalone 模式。
+// 解析顺序严格限定本包：显式 AIC_CUA_DRIVER_PATH（owner 显式配置）→ 本包发行物目录
+// （AIC_CUA_BUNDLE_DIR 或 <包根>/aic_cua/）。绝不回退系统 PATH 或 /Applications 应用；
+// 缺包内驱动直接报错退出。包内纯二进制使用 embedded 模式；显式 AIC_CUA_DRIVER_PATH 保持 standalone。
 package main
 
 import (
@@ -46,7 +46,7 @@ func bundleRoot() string {
 	return ""
 }
 
-// resolveDriver 定位 cua-driver；找不到返回 ""（由调用方给安装指引）。
+// resolveDriver 只定位本包自带或 owner 显式指定的 cua-driver；找不到返回 ""（不静默回退系统程序）。
 func resolveDriver() string {
 	if v := os.Getenv("AIC_CUA_DRIVER_PATH"); v != "" {
 		return v
@@ -54,13 +54,16 @@ func resolveDriver() string {
 	if root := bundleRoot(); root != "" {
 		return filepath.Join(root, driverBinary())
 	}
-	if _, err := exec.LookPath("cua-driver"); err == nil {
-		return "cua-driver"
-	}
-	if runtime.GOOS == "darwin" {
-		return "/Applications/CuaDriver.app/Contents/MacOS/cua-driver"
-	}
 	return ""
+}
+
+// expectedDriverPath 仅用于报错信息里告诉用户期望的包内位置。
+func expectedDriverPath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return driverBinary()
+	}
+	return filepath.Clean(filepath.Join(filepath.Dir(exe), "..", "aic_cua", driverBinary()))
 }
 
 // embeddedMode 只有随 MyGo 包释放的纯二进制使用 embedded；CLI 的显式路径、PATH
@@ -202,7 +205,7 @@ func commandResult(label string, err error) int {
 func run() int {
 	driver := resolveDriver()
 	if driver == "" {
-		fmt.Fprintln(os.Stderr, "cua-driver not found: install the official CuaDriver, or set AIC_CUA_DRIVER_PATH")
+		fmt.Fprintf(os.Stderr, "cua: bundled driver missing (expected %s); reinstall or release the cua package with bundled driver resources, or set AIC_CUA_DRIVER_PATH explicitly (no system fallback)\n", expectedDriverPath())
 		return 1
 	}
 	embedded := embeddedMode()

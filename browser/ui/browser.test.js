@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { ACK_WATCHDOG_MS, BrowserSession, BrowserViewer } from './browser.js';
 
 function makeWorld(hostIds = ['mbp']) {
@@ -470,4 +471,97 @@ test('hidden view releases the device stream and takes it back', async () => {
   } finally {
     globalThis.document = oldDocument;
   }
+});
+
+// 首帧看门狗：流握手成功但一直没出帧 → 主动关流报错；出了首帧则撤掉看门狗不误判静态页。
+test('first-frame watchdog closes streamless viewer and is cancelled once live', async () => {
+  const oldDocument = globalThis.document;
+  const oldBitmap = globalThis.createImageBitmap;
+  globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  globalThis.createImageBitmap = async () => ({ width: 8, height: 8, close() {} });
+  const makeCanvas = () => ({ width: 0, height: 0, getContext: () => ({ drawImage() {} }), addEventListener() {}, removeEventListener() {} });
+  const keyboard = { value: '', addEventListener() {}, removeEventListener() {}, focus() {} };
+  try {
+    const events = [];
+    const connection = { openStream: () => ({ ready: Promise.resolve(), send: () => true, close() {} }) };
+    const starved = new BrowserViewer(makeCanvas(), keyboard, { connection, changed: e => events.push(e), firstFrameTimeoutMs: 30 });
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.equal(starved.closed, true, '首帧超时应当关闭卡住的 viewer');
+    assert.ok(events.some(e => e.closed === true && e.reason === 'first_frame_timeout'), `应上报超时重连事件: ${JSON.stringify(events)}`);
+
+    const liveEvents = [];
+    const liveViewer = new BrowserViewer(makeCanvas(), keyboard, { connection, changed: e => liveEvents.push(e), firstFrameTimeoutMs: 30 });
+    liveViewer.receive(liveViewer.packet(1, 1, new Uint8Array([1, 2, 3])));
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.equal(liveViewer.reportedLive, true);
+    assert.equal(liveViewer.firstFrameTimer, null, '出首帧后看门狗必须清掉');
+    assert.equal(liveViewer.closed, false, '出过首帧后不得被首帧看门狗误关');
+    liveViewer.close();
+  } finally {
+    globalThis.document = oldDocument;
+    globalThis.createImageBitmap = oldBitmap;
+  }
+});
+
+test('session schedules reconnect on first-frame timeout and stream error', async () => {
+  const oldDocument = globalThis.document;
+  globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  try {
+    const { hosts, devices } = makeWorld();
+    devices.get('mbp').connection.openStream = () => ({ ready: Promise.resolve(), send: () => true, close() {} });
+    const session = new BrowserSession(hosts);
+    await ready(session);
+    const canvas = { width: 0, height: 0, getContext: () => ({ drawImage() {} }), addEventListener() {}, removeEventListener() {} };
+    const keyboard = { value: '', addEventListener() {}, removeEventListener() {}, focus() {} };
+
+    session.firstFrameTimeoutMs = 30;
+    session.attachViewer(canvas, keyboard);
+    assert.ok(session.viewer);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.equal(session.viewer, null, '首帧超时后 session 应已收掉死 viewer');
+    assert.ok(session.reconnectTimer, '首帧超时后必须安排退避重连');
+
+    session.cancelReconnect();
+    session.reopenStream();
+    assert.ok(session.viewer, '重开流后 viewer 重建');
+    session.onStream({ error: 'session_error' });
+    assert.equal(session.viewer, null, '流错误应停掉当前 viewer');
+    assert.ok(session.reconnectTimer, '流错误也必须安排退避重连');
+    session.dispose();
+    assert.equal(session.reconnectTimer, null, 'dispose 后不得残留重连定时器');
+  } finally {
+    globalThis.document = oldDocument;
+  }
+});
+
+// 轮询只刷新列表：新出现的标签（如 AI 后台开页或弹窗）不自动 attach / 抢用户当前观看选择。
+test('polling new page targets refreshes list without changing selection', async () => {
+  const { hosts, devices } = makeWorld();
+  const session = new BrowserSession(hosts);
+  await ready(session);
+  const device = devices.get('mbp');
+  const oldId = session.state.selectedPageId;
+  const beforeAttach = device.attachCalls;
+  const nextPage = { id: 'target-new-popup', title: 'popup', url: 'https://popup.test/', type: 'page' };
+  const makeRows = pages => [{ id: 'mbp', name: 'mbp', status: 'ready', error: '', pages }];
+  device.pages.push(nextPage);
+  device.current = nextPage.id;
+
+  session.onRows(makeRows([...device.pages]));
+  await session.queue;
+  assert.equal(session.state.selectedPageId, oldId, '轮询新增单个标签不得抢选');
+  assert.equal(device.attachCalls, beforeAttach, '轮询新增标签不得触发 attach');
+  assert.ok(session.state.devices[0].pages.some(p => p.id === nextPage.id), '列表本身仍应刷新出新页');
+
+  session.onRows(makeRows([...device.pages, { id: 'p-a', title: 'a', url: 'https://a.test/' }, { id: 'p-b', title: 'b', url: 'https://b.test/' }]));
+  await session.queue;
+  assert.equal(session.state.selectedPageId, oldId, '一次出现多个新页同样保持当前选择');
+  session.dispose();
+});
+
+test('toolbar reload keeps Chrome page reload semantics; retry entry handles reconnect', () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  assert.match(html, /reload = \(\) => session\.reload\(\)/);
+  assert.doesNotMatch(html, /reload = \(\) => \{[^}]*retryDevices/);
+  assert.match(html, /@click="retryDevices"/);
 });

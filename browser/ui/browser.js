@@ -24,6 +24,10 @@ const HEADER_BYTES = 13;
 // 摘掉 → 流断 → 页面报 Byte stream disconnected（画面闪断 + 报错）。
 export const ACK_WATCHDOG_MS = 1500;
 
+// 首帧看门狗：流握手成功但一帧都没画出来时（Chrome 合成器停帧/起停竞态），
+// 到点主动重开流，不能让用户永远卡在「连接中」。只盯首帧，静态页出首帧后不受影响。
+export const FIRST_FRAME_TIMEOUT_MS = 6000;
+
 // 断流后自己接回来的退避：1s / 2s / 4s，不等下一轮轮询。
 const RECONNECT_MIN_MS = 1000;
 const RECONNECT_MAX_MS = 4000;
@@ -166,7 +170,7 @@ export class BrowserDirectory {
 
 // BrowserViewer 把设备推来的帧画到画布上，并把人工输入送回设备。
 export class BrowserViewer {
-  constructor(canvas, keyboard, { connection, changed }) {
+  constructor(canvas, keyboard, { connection, changed, firstFrameTimeoutMs = FIRST_FRAME_TIMEOUT_MS }) {
     this.canvas = canvas;
     this.keyboard = keyboard;
     this.changed = changed;
@@ -213,6 +217,12 @@ export class BrowserViewer {
     document.addEventListener('visibilitychange', this.onVisibility);
     this.bind();
     this.fpsTimer = setInterval(() => this.reportFps(), 500);
+    this.firstFrameTimer = firstFrameTimeoutMs > 0 ? setTimeout(() => {
+      this.firstFrameTimer = null;
+      if (this.closed || this.reportedLive) return;
+      this.close();
+      this.changed({ closed: true, reason: 'first_frame_timeout' });
+    }, firstFrameTimeoutMs) : null;
   }
 
   // reportFps 每 500ms 算一次收到的帧率：画面是停是动、掉不掉帧，一眼可见。
@@ -443,6 +453,7 @@ export class BrowserViewer {
       this.frameCount++;
       // live 只报一次：每帧都报会把整页拉进响应式重渲染（渲染开销比解码还大）。
       if (!this.reportedLive) {
+        if (this.firstFrameTimer) { clearTimeout(this.firstFrameTimer); this.firstFrameTimer = null; }
         this.reportedLive = true;
         this.changed({ live: true });
       }
@@ -562,6 +573,7 @@ export class BrowserViewer {
     if (this.wheelTimer) { clearTimeout(this.wheelTimer); this.wheelTimer = null; }
     this.pendingWheel = null;
     if (this.ackTimer) { clearTimeout(this.ackTimer); this.ackTimer = null; }
+    if (this.firstFrameTimer) { clearTimeout(this.firstFrameTimer); this.firstFrameTimer = null; }
     if (this.fpsTimer) { clearInterval(this.fpsTimer); this.fpsTimer = null; }
     if (this.onVisibility) {
       document.removeEventListener('visibilitychange', this.onVisibility);
@@ -602,6 +614,7 @@ export class BrowserSession {
     this.viewObserver = null;
     this.reconnectTimer = null;
     this.reconnectAttempt = 0;
+    this.firstFrameTimeoutMs = FIRST_FRAME_TIMEOUT_MS;
   }
 
   device(hostId = this.state.selectedHostId) {
@@ -811,6 +824,7 @@ export class BrowserSession {
     this.state.status = '';
     this.viewer = new BrowserViewer(this.canvas, this.keyboard, {
       connection, changed: event => this.onStream(event),
+      firstFrameTimeoutMs: this.firstFrameTimeoutMs,
     });
     this.state.streamOpen = true;
   }
@@ -873,6 +887,14 @@ export class BrowserSession {
     this.state.inputMs = 0;
   }
 
+  // reopenStream 主动重开当前流（手动刷新或恢复时流未出画）；连接死了仍由连接器换连接后驱动。
+  reopenStream() {
+    if (this.closed || !this.active) return;
+    this.cancelReconnect();
+    this.stopViewer();
+    this.syncViewer();
+  }
+
   onStream(event) {
     // 帧率与输入延迟：header 上的自测读数。
     let dirty = false;
@@ -911,6 +933,8 @@ export class BrowserSession {
       this.state.status = String(event.error);
       this.state.lastError = this.state.status;
       this.stopViewer();
+      // 会话级/起流错误同样退避重试：一次失败不该让画面永久停摆。
+      this.scheduleReconnect();
       this.changed(this.state);
       return;
     }

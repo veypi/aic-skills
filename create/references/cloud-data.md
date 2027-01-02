@@ -105,9 +105,7 @@ const buf = await $fetch('api/export', { responseAuto: true })       // 响应 C
 - `responseAuto: true` **只在**响应 `Content-Type` 为 `application/octet-stream` 时返回 `Uint8Array`；其它类型（如 JSON 或 `application/pdf`）仍走 `r.json()`，二进制接口若要前端拿 `Uint8Array` 需让响应带这个类型。
 - 非 2xx 抛 `Error`：带 `e.status`（HTTP 状态码）与 `e.code`（响应 JSON 的 `code`，无则 `undefined`），`message` 依次取 `d.message`、`d.error`（字符串或 `d.error.message`），都没有则 `HTTP <status>`。包内 `$fetch` 不做认证刷新重试（重试刷新是平台根壳专属）。
 
-**AI 的 page 通道**（同源 + cookie 身份自动携带）。此处的 `{url_prefix}` = `/skills/cloud/{skill_id}`：
-
-`exec _host=page` 的 `script`（async JavaScript 函数体）：
+**AI 在浏览器里调技能 API**（同源请求自动带登录 cookie）：用 `list_hosts` 找到在线浏览器（`caps` 含 `exec[webjs]`），对该 Host 调 `exec`，`_host` 填它的 `id` 或 `ref`，顶层 `script` 就有 `fetch`。此处的 `{url_prefix}` = `/skills/cloud/{skill_id}`：
 
 ```js
 const listRes = await fetch('{url_prefix}/api/list')
@@ -191,7 +189,7 @@ curl "$base/api/todos"       # 完成后一次读回校验
 
 ### 6.1 原始 SQL（逃生舱）
 
-`exec _host=page` 的 `script`：
+用 `exec` 在浏览器 `exec[webjs]` Host 上执行的顶层 `script`（同源 `fetch` 带当前登录用户 cookie，只有该包 owner 调用才会通过门禁）：
 
 ```js
 const res = await fetch('/api/skills/{skill_id}/tables_sqlx', {

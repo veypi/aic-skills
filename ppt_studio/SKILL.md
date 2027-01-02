@@ -1,6 +1,6 @@
 ---
 name: ppt_studio
-version: 1.0.11
+version: 1.0.12
 nickname: PPT 工坊
 description: 幻灯片工作室：以用户选择的 $fs 文件（JSON 主存档）驱动创建、编辑、预览与全屏演示 PPT，支持逐页语音讲解脚本
 keywords: [ppt, slides, 幻灯片, 演示, 演讲, 讲解, deck, 演示文稿]
@@ -16,21 +16,34 @@ icon: fa-solid fa-person-chalkboard
 
 ## 操作方式
 
-1. 打开页面：page exec 中 `const opened = await open({url: '/skills/cloud/{skill_id}'})`（`skill_id` 取自 skill 列表；`url_prefix` 同前缀，用于资源与 API）
-2. 探测指令：使用 `open` 返回的 `events` 查看 `ppt_*`；需要重新查看时 `return await commands()`
-3. 内容创建/修改：用 **fs 工具（_host=page）** 直接读写 `$fs` 路径（与页面同一文件树）：
-   - 每套 PPT 一个目录，核心文件固定 `index.json`，如 `/u/{uid}/ppt/产品发布会/index.json`（可放在任意 `$fs` 位置）
+**先分清两种操作通道**：
+- **写 PPT 内容文件**用平台 **`fs` 工具**：写云空间时 `_host="cloud"`、`path` 用 `/u/{uid}/ppt/...`（写本机/设备目录时 `_host` 填该 Host id，`path` 用其绝对路径）。
+- **调页面指令（打开、播放、查询）**用平台 **`exec` 工具**在带 `ui` 能力的浏览器 Host 上执行（`list_hosts` 里 `exec[webjs]` 浏览器行，`ref` 如 `wxxxx`），外层通过 `ui(tab_id, 内层脚本)` 调页面指令（`tab_id` 先查 `tabs()`，`0` 默认活跃 tab）。内层用 `win(id).<真实指令名>(data)`，无参指令也可传 `{}`。
+
+外层 `exec[webjs]` 模板（`inner` 里用单引号避免嵌反引号；handler 返回对象，`ui` 返回 JSON 字符串正文，外层 `JSON.parse` 还原）：
+
+```js
+const inner = "const opened = await open({url: '/skills/cloud/ppt_studio'}); return await win(opened.win_id).ppt_status({})"
+return JSON.parse(await ui(0, inner))
+```
+
+下文指令片段均为**内层脚本内容**。具体流程：
+
+1. 打开页面（内层）：`const opened = await open({url: '/skills/cloud/{skill_id}'})`（内建包也可用 `/skills/cloud/ppt_studio`）
+2. 探测指令：内层 `return await commands()` 查看当前页面注册的 `ppt_*` 指令
+3. 内容创建/修改：用 **`fs` 工具**读写对应目录下的 JSON 文件：
+   - 每套 PPT 一个目录，核心文件固定 `index.json`，如云空间 `/u/{uid}/ppt/产品发布会/index.json`（可放任意 `$fs` 位置）
    - 页数多时用分页拆分：`slides` 数组写相对引用字符串（如 `"slides/slide_1.json"`），每页一个 `slides/slide_N.json`（**推荐**，改一页只动一个文件）
-   - JSON 一律 2 空格缩进展开，方便后续按行阅读与 edit 精确修改
-   - 图片：元素 `src` 写**相对 json 的路径**（如 `image/cover.png`，放同级 `image/` 子目录）；也支持 http(s) URL、dataURI 与 `svg` 元素内联 markup。**禁止 base64 大体积图片内嵌**；无云→页二进制搬运通道，网络配图直接用 URL 引用或 svg 示意
-4. 页面操作（打开、播放、状态查询）在 `exec _host=page` 的 async JS 函数体里走 `win(opened.win_id).command(data)`，例如 `await win(opened.win_id).ppt_open({path: '/fs/cloud/u/{uid}/ppt/x/index.json'})`
+   - JSON 一律 2 空格缩进展开，方便后续按行阅读与 `edit` 精确修改
+   - 图片：元素 `src` 写**相对 json 的路径**（如 `image/cover.png`，放同级 `image/` 子目录）；也支持 http(s) URL、dataURI 与 `svg` 元素内联 markup。**禁止 base64 大体积图片内嵌**；网络配图直接用 URL 引用或 svg 示意
+4. 页面操作（内层）：`await win(opened.win_id).ppt_open({path: '/fs/cloud/u/{uid}/ppt/x/index.json'})`
 5. 写完文件页面**不会自动感知**：调用 `ppt_open`（刷新打开）或 `ppt_run`（播放）让页面更新
 
 典型流程（用户说「做一个关于 X 的 PPT」）：
 
-1. （可选）`web` 搜索核实关键数据与事实，引用真实数据，不要编造数字
-2. fs 写入 `/u/{uid}/ppt/x-主题/index.json`（≤12 页，推荐分页拆分）
-3. `await win(opened.win_id).ppt_run({path: '/fs/cloud/u/{uid}/ppt/x-主题/index.json'})` 播放展示，或 `ppt_open({path})` 仅在编辑态打开
+1. （可选）`web_search` 核实关键数据与事实，引用真实数据，不要编造数字
+2. 用 `fs` 工具（`_host="cloud"`）写入 `/u/{uid}/ppt/x-主题/index.json`（≤12 页，推荐分页拆分）
+3. 在内层脚本 `await win(opened.win_id).ppt_run({path: '/fs/cloud/u/{uid}/ppt/x-主题/index.json'})` 播放展示，或 `ppt_open({path})` 仅在编辑态打开
 4. 一两句话向用户总结；播放后提醒用户按 Esc 退出
 
 修改现有 PPT：fs 读取对应 json → 修改 → fs 写回 → `ppt_open`（若它正是当前文档，调用后页面即刷新）。
@@ -38,11 +51,11 @@ icon: fa-solid fa-person-chalkboard
 
 内置样例（cases）：静态模板，位于包内 `ui/cases/`（清单 `ui/cases/cases.json`）。
 样例**只读**——页面不会自动保存对样例的编辑。要持久化：用户在页面点「存入本地」（会选保存位置），或你 fs 读样例 json → 修改 → 写入 `$fs` → `ppt_open`。
-**不要用 fs 写包内样例路径**修改样例。
+**不要用 `fs` 工具写包内样例路径**修改样例。
 
 ## 指令表
 
-handler 接收 `(data, ctx)` 并直接返回原生对象；失败抛出带原因的 `Error`。AI 用 `win(id).command(data)` 调用。页码字段 `index` 从 **1** 开始，数组直接作为数组传入，不再序列化为命令行 JSON 字符串。
+handler 接收 `(data, ctx)` 并直接返回原生对象；失败抛出带原因的 `Error`。AI 在内层脚本用 `win(id).<指令名>(data)` 调用。页码字段 `index` 从 **1** 开始，数组直接作为数组传入，不需要序列化为 JSON 字符串。
 
 | 指令 | 说明 | 参数 | 返回 |
 | --- | --- | --- | --- |
@@ -68,7 +81,7 @@ handler 接收 `(data, ctx)` 并直接返回原生对象；失败抛出带原因
 
 ```js
 return await win(opened.win_id).ppt_run({
-  path: '/ppt/产品发布会/index.json',
+  path: '/fs/cloud/u/{uid}/ppt/产品发布会/index.json',
   script: [
     {id: 'slide-1', voice: '欢迎观看，首先看背景'},
     {id: 'slide-2'},
@@ -84,11 +97,11 @@ return await win(opened.win_id).ppt_run({
 
 ## 事件契约
 
-- 页面在 setup 块声明 `pageDesc = {desc, commands}`，AI 经 `win(id).ppt_*(data)` 调用，页面**不内置 ai-box**
+- 页面声明 `pageDesc` 指令，AI 在内层脚本经 `win(id).ppt_*(data)` 调用
 - 所有指令直接返回 `{ok, ...}` 等业务对象；失败抛出明确错误
 - 页面未就绪（引擎初始化中）时，除 `ppt_status` 外一律抛错；可先查 `ppt_status.ready`
-- 路径安全：`ppt_open/ppt_delete` 仅允许 `/ppt/` 根下，含 `..` 拒绝
-- 文件监听：你经 fs 写文件后页面**不会自动刷新**，必须 `ppt_open` / `ppt_run`；反过来页面内编辑由 1.2s 防抖自动保存回 `/ppt/`，你 fs 读到的即为最新内容
+- 路径规则：`ppt_open`/`ppt_new` 接受 `/fs/...` 引用或 `$fs` 树路径（如 `/cloud/u/{uid}/...`、`/{host_id}/...`）；含 `..` 的路径段拒绝。`ppt_new` 省略 `path` 时默认写入当前本地 Host 默认目录（`$fs.localBase()` 下的 `ppt/`）
+- 文件同步：你用 `fs` 工具改完文件后页面**不会自动刷新**，必须调 `ppt_open` 或 `ppt_run`；反过来用户在页面内编辑会由防抖自动保存回当前文档路径，你用 `fs` 工具读到的即为最新内容
 
 ## 工作规则
 
@@ -161,7 +174,7 @@ Morph 是**视觉重点引导**，不是装饰。每个 morph 元素必须能回
 
 ## 给用户演示（引导脚本）
 
-用户问「这个怎么用」时，在 page exec 里跑下面这段：单窗口逐步聚光，讲完自动清场。
+用户问「这个怎么用」时，把下面这段作为**内层脚本**经 `ui(tab_id, script)` 执行（外层模板见上文）：单窗口逐步聚光，讲完自动清场。
 窗口 id 必须从 `open()` 返回值取（`win_id`）。
 
 ```js
@@ -169,7 +182,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 const demo = (await open({url: '/skills/cloud/ppt_studio'})).win_id
 // 四个面板开关默认全关：0=幻灯片列表 1=编辑工具 2=属性 3=缩放
 const panel = async (index) => {
-  try { await click({win_id: demo, selector: '.panel-switches button', index}); await sleep(300) } catch (_) {}
+  try { await click({win_id: demo, selector: '.panel-switches button:not([inert] *)', index}); await sleep(300) } catch (_) {}
 }
 const steps = [
   {sel: '.topbar',         title: '顶栏',     desc: '编辑 / 预览切换、✦ 样例、📁 文件、▶ 演示'},
@@ -182,7 +195,7 @@ const steps = [
 ]
 for (const s of steps) {
   if (s.before) await s.before()
-  await highlight({win_id: demo, selector: s.sel, title: s.title, desc: s.desc, wait: 3000})
+  await highlight({win_id: demo, selector: s.sel + ':not([inert] *)', title: s.title, desc: s.desc, wait: 3000})
   await sleep(1600)
   await highlight({win_id: demo, clear: true})
   if (s.after) await s.after()   // 标注完立即收起，别挡住舞台

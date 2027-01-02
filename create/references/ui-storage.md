@@ -38,11 +38,11 @@
 
 ```text
 /fs/cloud/u/{uid}/docs/a.note
-/fs/page/.notes/a/a.note
 /fs/{host_id}/Users/name/Documents/a.note
+/fs/web_<32位hex>/.notes/a/a.note
 ```
 
-应用内部保存 `$fs` 树路径：`/cloud/...`、`/page/...` 或 `/{host_id}/...`。`$fs.pickFiles`、
+应用内部保存 `$fs` 树路径：`/cloud/...` 或 `/{host_id}/...`（当前浏览器的本地文件存储就是它这台 `web_<32hex>` Host 的路径，即 `/<web_host_id>/...`）。需要默认浏览器本地目录时用 `$fs.localBase()` 取得前缀（返回 `/<本地 host_id>`）再拼相对目录。`$fs.pickFiles`、
 `$fs.pickSavePath` 和文件结果里的 `path` 通常已经是这种形态。
 
 **`$fs` 也能直接接收 `/fs` URL，并负责逐段 percent-decode。** opener 给出 `/fs` URL 时可直接读取，
@@ -67,7 +67,7 @@ openDocument = async (url) => {
 const picked = await $fs.pickFiles({
   accept: ['.note'],
   multiple: false,
-  start: currentPath ? parentOf(currentPath) : '/page/.notes',
+  start: currentPath ? parentOf(currentPath) : $fs.localBase() + '/.notes',
 })
 if (picked) await openDocument(picked.path)
 
@@ -76,7 +76,7 @@ const target = await $fs.pickSavePath({
   name: '未命名.note',
   ext: '.note',
   accept: ['.note'],
-  start: currentPath ? parentOf(currentPath) : '/page/.notes',
+  start: currentPath ? parentOf(currentPath) : $fs.localBase() + '/.notes',
 })
 if (target) await $fs.writeFile(target.path, serializeDocument())
 ```
@@ -99,13 +99,15 @@ if (target) await $fs.writeFile(target.path, serializeDocument())
 默认每个项目使用独立目录：
 
 ```text
-/fs/page/.your-app/demo/
+/fs/cloud/u/{uid}/.your-app/demo/
 ├── demo.your_app
 ├── scenes/
 │   └── scene_1.json
 └── assets/
     └── cover.png
 ```
+
+（示例默认放云空间方便跨设备继续编辑；用户明确要存在当前浏览器本地时，用树路径 `$fs.localBase() + '/.your-app/demo'` 写 `$fs`，对外引用对应 `/fs/<web_host_id>/...`。）
 
 路径规则：
 
@@ -153,13 +155,13 @@ if (target) await $fs.writeFile(target.path, serializeDocument())
 - 已有路径时保存写回原路径；没有路径时进入另存为选择器；
 - 自动保存串行执行，异步写入不能覆盖更新后的文档状态；
 - 另存为失败时保留原路径和原存档，不先切换再补复制；
-- OS opener 入口使用 `win(id).open({url, paths})`；业务另存等自定义指令使用 `win(id).save_as({path: '/fs/...'})` 等文件语义，不使用私有项目名寻址；
-- AI 写完文件后调用 `win(id).reload()` 或重新 `win(id).open({url, paths})`，页面不假设能感知外部写入。
+- 在 `ui` 内层脚本里调用：OS opener 入口使用 `win(id).open({url, paths})`；业务另存等自定义指令使用 `win(id).save_as({path: '/fs/...'})` 等文件语义，不使用私有项目名寻址；
+- AI 写完文件后在 `ui` 内层调用 `win(id).reload()` 或重新 `win(id).open({url, paths})`，页面不假设能感知外部写入。
 
 ## 8. 验收
 
 - 未打开文档时有可用首页，而不是空白编辑器；
-- 能从 Page、Cloud 和至少一种 Host 路径打开、保存、另存为；
+- 能从云端 `/cloud` 路径、当前浏览器本地（`$fs.localBase()` 下）和至少一台物理 Host 路径打开、保存、另存为；
 - 最近记录只索引真实路径，移除记录不会删除文件；
 - 项目目录移动或跨端复制后，从新位置打开时所有相对资源仍可用；
 - 存档中没有端特定绝对路径、base64 大素材或私有项目库副本；

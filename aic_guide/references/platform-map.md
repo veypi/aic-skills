@@ -1,8 +1,8 @@
 # 平台页面地图（普通用户可见的全部路由）
 
-> 路由表来自平台 `ui/routes.js`；每页的聚光点都在当前平台版本**实测过**（2026-12-15）。
-> **定位一律用 `demo-playbook.md` §2.1 的 `pick(win_id, sel)`**：换过页后裸选择器会命中页面缓存里的旧页。
-> 平台改版后选择器可能失效——失效时用 `demo-playbook.md` §3.4 的探针脚本重找，别硬套。
+> 下表是面向用户的相对路由与聚光参考点。
+> **选择器使用时统一加 `:not([inert] *)`（即 `demo-playbook.md` 的 `vis(sel)`）**：避免命中页面缓存里的旧页；表内含逗号的多选择器列表请拆成单个选择器分别使用（`vis` 只接单个选择器）。
+> 界面升级后个别选择器可能变化——找不到时先在内层用 `commands()` 或更稳的父级 class 兜底，别硬套。
 > URL 一律**相对路径**（不要写 `http://localhost:4000/...`）。
 
 ## 对话与 Agent
@@ -11,7 +11,7 @@
 | --- | --- | --- | --- |
 | `/agents/{agent_id}` | 会话页（对话主界面） | 当前 Agent、会话切换、输入区、模型与权限 | `.agent-trigger`（当前 Agent）、`.header-fill`（会话标题，**点击展开会话列表**）、`.header-action`（`+` 新建会话）、`.sessions-dropdown`（会话下拉容器，`show` 属性控显隐）、`.session-item`（单条会话）、`.session-title`、`.input-zone`、`.ta-box`（输入框）、`.attachments`、`.btn-icon`（麦克风）、`.grant-chip`（权限模式）、`.model-chip` / `.chip-name` / `.chip-level`（模型与思考档）、`.reasoning-range`、`.context-ring`（上下文占用） |
 | `/agents/{agent_id}/sessions/{session_id}` | 会话页（指定会话） | 指定会话的对话界面；聚光点同「会话页」 | 同上 |
-| `/agents/{agent_id}/real` | 实时语音对话 | Realtime：开始/停止、音色、模型 | `.rt-avatar-wrap`、`.rt-controls`、`.rt-action`（开始/停止）、`.rt-model`、`.chip-voice`（音色） |
+| `/agents/{agent_id}/realtime` | 实时语音对话 | Realtime：开始/停止、音色、模型 | `.rt-avatar-wrap`、`.rt-controls`、`.rt-action`（开始/停止）、`.rt-model`、`.chip-voice`（音色） |
 | `/agents/{agent_id}/sessions` | 会话记录 | 该 Agent 的全部会话 | `.hero`、`.name-row`、`.avatar`、`.nav-actions`、`.v-btn.rounded-full` |
 | `/agents/{agent_id}/settings` | Agent 设置 | 基本信息 / 系统提示词 / 工具 / 关联技能 / **记忆** | `.page-title`、`.topbar-actions`（删除 / 保存）、`.v-tab-item`（五个页签）、`.tab-panel:not([style*="display: none"])`（当前面板）、`.form-grid`、`.form-label`、`.v-input__inner`、`.model-chip` / `.chip-name` / `.chip-level` / `.reasoning-range`、`.voice-picker`（音色）、`.grant-chip`（审批策略）、`.basic-layout`、`.basic-figure` / `.figure-btn`（更换头像） |
 | `/agents` | Agent 列表 | 你的 AI 伙伴、官方 Agent、创建入口 | `.hero-title`、`.stat-chip`、`.agent-search`、`.agent-card`、`.card-name`、`.card-desc`、`.card-meta`（模型）、`button.v-btn.v-btn--colored`（创建 Agent） |
@@ -33,7 +33,7 @@
 
 > **详情是弹窗，不是侧栏**：先 `click` `.tree .row` 打开，再标 `.dlg-head`、`.dlg-title`、`.dlg-meta`、
 > `.dlg-close`、`.dsec`、`.dlabel`、`.dtext`、`.dl-row`、`.dlist-item`；讲完点 `.dlg-close` 复原。
-> **旧的 `/agents/{agent_id}/tasks` 已不存在**——任务系统是平台级基础设施，Agent 只是任务的默认执行模板。
+> 任务系统是平台级基础设施（路由就是 `/tasks`），Agent 只是任务的默认执行模板。
 
 ## 技能
 
@@ -53,7 +53,7 @@
 | `/fs/<路径>` | 指定目录 | 同上，落在某个目录 | `.crumb.current`、`.file-list` |
 
 > **「位置」侧栏默认收起**（`.content.locations-collapsed`）→ 先 `click` `.icon-btn.mobile-menu` 展开
-> （用 `pick` 定位：直接写裸选择器会先命中缓存旧页里的汉堡，报 `is not visible`），
+> （用 `vis('.icon-btn.mobile-menu')` 定位：直接写裸选择器可能先命中缓存旧页里的汉堡，报 `is not visible`），
 > 展开后侧栏带 `.open`，标 `.locations.open`。
 
 > **讲技能先点「广场」**：新用户的「我的」是空的（没装任何技能），拿它当讲解对象会对着空白页说话。
@@ -117,7 +117,7 @@
 | 东西 | 怎么用 | 能不能聚光 |
 | --- | --- | --- |
 | 窗口位置 | 平铺（工作区自动分屏）/ 浮动（可拖可缩）/ dock（固定车道） | 能（窗口内容在 `.win-box` 内） |
-| 主窗口 | 就是你正在对话的那个窗口（`list()` 里 `real:true`） | 能 |
+| 主窗口 | 就是你正在对话的那个窗口（内层 `await tabs()` 查 windows 里 `url` 含 `/agents/` 的窗口 `id`） | 能 |
 | 同地址窗口 | 复用，不新开 | — |
 | 编排模式 | 按住 `⌥` 不放，窗口上浮出色块：拖拽 / 缩放 / 浮动 / 关闭 | 能（省略 `win_id` 整页搜） |
 | 快捷键 | `⌥ Space` 启动器、`⌥ F` 最大化、`⌥ R` 重载、`⌥ W` 关窗；面板内 `↑↓`/`Enter`/`Tab`/`Esc` | 能（省略 `win_id`） |

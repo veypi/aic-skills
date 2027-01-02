@@ -229,8 +229,8 @@ ui/
 
 - **初始加载优先级**：上次打开的本地文件（localStorage `ppt_last_open`）→ 本地最近
   修改的 PPT → 默认样例。顶栏「✦ 样例」「📁 文件」弹层分别切换样例、列出本地 PPT。
-- **本地文档**：存放在页面本地存储 `/ppt/<名称>/index.json`，编辑后 1.2s 防抖自动
-  保存（写入串行化防乱序覆盖）；AI 经 fs 工具（_host=page）读写同一路径，页面指令
+- **默认文档目录**：新建/存入默认落在当前本地 Host 树前缀下的 `ppt/<名称>/index.json`，编辑后防抖自动
+  保存（写入串行化防乱序覆盖）；AI 经 `fs` 工具读写对应云盘（`_host="cloud"`，`/u/...`）或目标 Host 路径，页面指令
   经 pageDesc 声明（`ppt_*`），平台自动注册。
 - **工具栏数据流**：引擎 `statechange` → stage `$emit` → 页面 `st` → 工具栏 `:st`
   渲染；工具栏 `@cmd` 意图 → 页面中转为 stage 命令式调用。导出两种：`exportPptx`
@@ -243,8 +243,8 @@ ui/
 - **文件删除**：「📁 文件」弹层每项 ✕ 删除整个目录（json + `image/`），不可恢复。
 - **双语**：面板与工具栏文案在 `langs.json`（zh-CN / en-US），经 `$t()` 引用，语言跟随全局 header。
 
-双向交互：AI 直接用 fs 工具（`_host=page`）读写 `/ppt/...` 下的 json 完成内容编辑；页面操作经
-pageDesc 声明（`ppt_status / ppt_list / ppt_open / ppt_case / ppt_run / ppt_stop / ppt_new /
-ppt_save / ppt_get / ppt_mode / ppt_delete`），由 AI 在 `exec _host=page` 的 async JS 函数体里用
-`win(id).command(data)` 调用，例如 `await win(id).ppt_open({path: '/ppt/<名称>/index.json'})`。
-指令声明见 `index.html` 的 `pageDesc`。
+双向交互：AI 用 `fs` 工具写目标位置的 json 文件完成内容编辑；页面操作经
+`pageDesc` 声明（`ppt_status / ppt_list / ppt_open / open / ppt_case / ppt_run / ppt_stop / ppt_new /
+ppt_save / ppt_get / ppt_mode`），由 AI 在带 `ui` 的浏览器 Host 上通过外层 `ui(tab_id, 内层脚本)` 调用
+`win(id).<指令名>(data)`（如 `win(id).ppt_open({path: '/fs/cloud/u/{uid}/ppt/<名称>/index.json'})`）。
+指令声明见 `index.html` 的 `pageDesc`，详细步骤见包根 `SKILL.md`。

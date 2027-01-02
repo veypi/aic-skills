@@ -1,10 +1,12 @@
 ---
 name: hello
-version: 1.0.1
+version: 1.0.2
 description: 普通原生 CLI 示例：参数、stdin、工作目录和取消。
 ---
 
-下载本技能后，在本目录执行 `go build -o ./hello ./scripts/hello.go`。
+这是 Host 侧独立命令示例（在目标 Host 的 `exec[vsh]` 环境运行，不在 `cloud` 或手机/浏览器上运行）。先用 `list_hosts` 选目标 Host（`_host` 填它的 `ref` 或 id）。
+
+下载本技能后，在包安装目录执行 `go build -o ./hello ./scripts/hello.go`（若当前环境禁网络拉依赖，确认 `hello.go` 仅用标准库即可直接 `go build`）。
 执行 `./hello argv 'a b' ''`、`printf hi | ./hello pipe`、`./hello cwd`。
 
 - `./hello probe-write <path>` 是文件写权限探针：输出 `ok` 或 `denied: ...`，用于观察设备 fs 策略。

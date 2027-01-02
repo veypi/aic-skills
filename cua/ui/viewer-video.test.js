@@ -126,3 +126,47 @@ test('non-native Windows target receives foreground-compatible key names, Cmd-as
   assert.deepEqual(actions[3], {name: 'type_text', args: {text: '来自 Mac 的文本'}});
 });
 
+test('non-native printable keys pass through to remote keys without local textarea insertion', t => {
+  const canvas = new Node(), keyboard = new Node(), actions = [];
+  const viewer = new CuaViewer(canvas, keyboard, {
+    action: (name, args) => {actions.push({name, args}); return Promise.resolve({});},
+  });
+  t.after(() => viewer.close());
+  viewer.setControl(true);
+  viewer.setPlatform('windows');
+  viewer.localMac = true;
+  viewer.showVideoFrame(frame(1));
+
+  const keydown = (props) => {
+    const ev = new Event('keydown', {cancelable: true});
+    for (const [k, v] of Object.entries(props)) Object.defineProperty(ev, k, {value: v});
+    keyboard.dispatchEvent(ev);
+    return ev;
+  };
+
+  // 普通 ASCII 字母：拦截默认行为，直发远端 press_key，不进本地 textarea。
+  assert.equal(keydown({key: 'a', code: 'KeyA'}).defaultPrevented, true);
+  assert.equal(keydown({key: 'b', code: 'KeyB'}).defaultPrevented, true);
+  assert.equal(keyboard.value, '');
+  // Shift+1（远端符号 !）：带 shift 修饰键发 hotkey。
+  keydown({key: '!', code: 'Digit1', shiftKey: true});
+  // 按住普通字母允许远端连发；按住组合键不重复触发。
+  keydown({key: 'a', code: 'KeyA', repeat: true});
+  keydown({key: 'c', code: 'KeyC', metaKey: true, repeat: true});
+
+  // 远端 Windows 输入法收到 a/s/d 等按键后若本地 IME 仍组合了输入，compositionend 兜底发中文。
+  keyboard.emit('compositionstart', {});
+  keyboard.value = '你好';
+  keyboard.emit('compositionend', {data: '你好'});
+
+  const nonText = actions.filter(a => a.name !== 'type_text');
+  assert.deepEqual(nonText, [
+    {name: 'press_key', args: {key: 'a'}},
+    {name: 'press_key', args: {key: 'b'}},
+    {name: 'hotkey', args: {keys: ['shift', '!']}},
+    {name: 'press_key', args: {key: 'a'}},
+  ]);
+  assert.deepEqual(actions.at(-1), {name: 'type_text', args: {text: '你好'}});
+  assert.equal(keyboard.value, '');
+});
+

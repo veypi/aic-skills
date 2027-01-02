@@ -3,7 +3,7 @@
 
 import { createSession } from './session.js'
 
-export function createManager({ games, store, ai, now, notify } = {}) {
+export function createManager({ games, store, ai, now, notify, me } = {}) {
   const sessions = new Map()
   const listeners = []
   let currentId = games.length ? games[0].id : ''
@@ -24,7 +24,7 @@ export function createManager({ games, store, ai, now, notify } = {}) {
     if (!s) {
       const game = games.find((g) => g.id === id)
       if (!game) throw new Error(`未知游戏：${id}`)
-      s = createSession({ game, store, ai, now, notify })
+      s = createSession({ game, store, ai, now, notify, me })
       s.onChange(emit)
       sessions.set(id, s)
     }

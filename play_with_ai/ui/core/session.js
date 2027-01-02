@@ -7,9 +7,19 @@
 //   · 轮次调度由游戏核心决定（game.actors(state)），组件只负责通知与存档；
 //   · 认输/重开/归档等会话级操作也在组件里，与游戏无关。
 
-export function createSession({ game, store, ai, now = () => Date.now(), notify } = {}) {
+export function createSession({ game, store, ai, now = () => Date.now(), notify, me = {} } = {}) {
   const seatById = new Map(game.seats.map((s) => [s.id, s]))
   const seatName = (id) => (seatById.get(id) ? seatById.get(id).name : id)
+  // 本机人类玩家的 user_id（页面由 $auth 注入）：席位归属与历史归档都要记下
+  const myUserId = () => String((me && me.userId) || '')
+
+  // 席位执行者的身份快照：人类记 user_id，AI 记 agent_id + 会话 session_id。
+  // 历史归档按这份快照落盘，回看时才能说清「谁在和谁下」。
+  function execSnapshot(ex, fallbackUserId = '') {
+    if (!ex) return null
+    if (ex.kind === 'ai') return { kind: 'ai', sessionId: String(ex.sessionId || ''), agentId: String(ex.agentId || '') }
+    return { kind: 'human', userId: String(ex.userId || fallbackUserId || '') }
+  }
 
   let doc = { game: game.id, current: null, history: [] }
   const listeners = []
@@ -89,7 +99,7 @@ export function createSession({ game, store, ai, now = () => Date.now(), notify 
               created_at: c.created_at || now(),
               updated_at: c.updated_at || now(),
             },
-            history: Array.isArray(saved.history) ? saved.history : [],
+            history: Array.isArray(saved.history) ? saved.history.map(normArchive) : [],
           }
         } else {
           notify?.('archive_discarded', {game: game.id})
@@ -178,7 +188,7 @@ export function createSession({ game, store, ai, now = () => Date.now(), notify 
     c.phase = 'playing'
     c.updated_at = now()
     changed()
-    watchNotification(notify())
+    watchNotification(notifyTurn())
     return target
   }
 
@@ -188,7 +198,7 @@ export function createSession({ game, store, ai, now = () => Date.now(), notify 
     if (!c) throw new Error('对局尚未开始')
     const ex = c.executors[seatId]
     if (ex && ex.kind === 'ai') throw new Error(`席位「${seatName(seatId)}」由 AI 接管`)
-    c.executors[seatId] = { kind: 'human' }
+    c.executors[seatId] = { kind: 'human', userId: myUserId() }
     c.phase = 'playing'
     c.updated_at = now()
     changed()
@@ -239,7 +249,7 @@ export function createSession({ game, store, ai, now = () => Date.now(), notify 
     c.updated_at = now()
     changed()
     if (res.over) watchNotification(notifyAll(res.note || '对局结束。'))
-    else watchNotification(notify())
+    else watchNotification(notifyTurn())
     return res
   }
 
@@ -266,15 +276,30 @@ export function createSession({ game, store, ai, now = () => Date.now(), notify 
 
   // ---- 归档 / 重开 ----
 
+  // 旧档（这次改动之前归档的局）没有 executors/userId：补成空壳，
+  // 界面按「身份未记录」显示，不拿现在的席位归属去张冠李戴。
+  function normArchive(h) {
+    if (!h || typeof h !== 'object') return h
+    const executors = h.executors && typeof h.executors === 'object' ? h.executors : {}
+    return { ...h, executors, userId: String(h.userId || '') }
+  }
+
   function archiveCurrent() {
     const c = cur()
     if (!c || !c.moves.length) return
+    const executors = {}
+    for (const [seatId, ex] of Object.entries(c.executors || {})) {
+      const snap = execSnapshot(ex, myUserId())
+      if (snap) executors[seatId] = snap
+    }
     doc.history.push({
       id: c.id,
       state: c.state,
       moves: c.moves,
       winner: c.state.winner || null,
       result: c.phase === 'over' && c.state.winner ? `${seatName(c.state.winner)}胜` : '未完成',
+      executors, // seatId → 执行者身份（人类 user_id / AI agent_id + session_id）
+      userId: myUserId(), // 本机人类玩家的 user_id（空缺席位由人类代打时也归到他名下）
       created_at: c.created_at,
       ended_at: now(),
     })
@@ -306,7 +331,9 @@ export function createSession({ game, store, ai, now = () => Date.now(), notify 
     }).catch(e => notify?.('push_failed', {err: String((e && e.message) || e)}))
   }
 
-  async function notify() {
+  // 内部回合推送函数命名不得与页面错误回调参数 notify 同名：遮蔽后 push_failed/save_failed
+  // 会把错误提示误执行成再发一轮「轮到你了」。
+  async function notifyTurn() {
     const c = cur()
     if (!c || c.phase === 'over') return true
     let ok = true
@@ -385,6 +412,8 @@ export function createSession({ game, store, ai, now = () => Date.now(), notify 
           badge: s.badge || '',
           kind: ex ? ex.kind : 'open',
           who: ex ? (ex.kind === 'ai' ? 'AI' : '人类') : '空位',
+          // 人类席位（含旧档里只存了 kind:'human' 的）都带 userId，界面据此用 $auth.users 显示头像/昵称
+          userId: ex && ex.kind === 'human' ? String(ex.userId || myUserId()) : '',
           agentId: ex?.agentId || '',
           sessionId: ex?.sessionId || '',
           acting: list.includes(s.id),
@@ -400,7 +429,38 @@ export function createSession({ game, store, ai, now = () => Date.now(), notify 
       archives: doc.history
         .slice()
         .sort((a, b) => b.ended_at - a.ended_at)
-        .map((h) => ({ id: h.id, ended_at: h.ended_at, result: h.result, moves: h.moves.length, state: h.state })),
+        .map((h) => {
+          const exs = (h.executors && typeof h.executors === 'object') ? h.executors : {}
+          const hasIdentity = Object.keys(exs).length > 0 || !!h.userId
+          return {
+            id: h.id,
+            ended_at: h.ended_at,
+            result: h.result,
+            moves: h.moves.length,
+            state: h.state,
+            identified: hasIdentity,
+            // 每个席位当时的执行者身份：kind='ai' 带 agentId/sessionId，kind='human' 带 userId；
+            // 老档没记录 → kind=''（界面显示「身份未记录」）。
+            players: game.seats.map((s) => {
+              const ex = exs[s.id] || null
+              const kind = ex ? (ex.kind === 'ai' ? 'ai' : 'human') : (h.userId ? 'human' : '')
+              return {
+                id: s.id,
+                name: s.name,
+                nameKey: s.nameKey || '',
+                symbol: s.symbol,
+                color: s.color || '',
+                ink: s.ink || '',
+                badge: s.badge || '',
+                kind,
+                userId: kind === 'human' ? String(ex?.userId || h.userId || '') : '',
+                agentId: kind === 'ai' ? String(ex?.agentId || '') : '',
+                sessionId: kind === 'ai' ? String(ex?.sessionId || '') : '',
+                winner: !!(h.winner && h.winner === s.id),
+              }
+            }),
+          }
+        }),
     }
   }
 
@@ -425,6 +485,6 @@ export function createSession({ game, store, ai, now = () => Date.now(), notify 
     resign,
     reset,
     archiveCurrent,
-    notify,
+    notify: notifyTurn,
   }
 }

@@ -2,15 +2,15 @@
 name: todo_min
 version: 0.1.1
 nickname: 待办清单示例
-description: 界面与 API 组合示例：待办清单——ui 页面 + tables 声明 + sqlx 接口 + pageDesc 指令 + Host/Pod 批量脚本，含行级隔离与自测
-keywords: [示例, 待办, tables, sqlx, 数据面, pageDesc, Host, Pod, 批处理]
+description: 界面与 API 组合示例：待办清单——ui 页面 + tables 声明 + sqlx 接口 + 页面指令 + Host 批量脚本，含行级隔离与自测
+keywords: [示例, 待办, tables, sqlx, 数据面, pageDesc, Host, 批处理]
 ---
 
 # todo_min（最小活 skill 示例）
 
-四件套完整链路：`ui/`（界面）+ `tables/todos.json`（存储声明）+ `api/*.sqlx`（5 条接口）+ pageDesc 指令。
+四件套完整链路：`ui/`（界面）+ `tables/todos.json`（存储声明）+ `api/*.sqlx`（5 条接口）+ `pageDesc` 页面指令。
 
-> **复制改造**：按 `create/references/cloud-package.md` §4 在 page exec 中用同源 `fetch` 建行，再 `grant fs /skills/{id}` 后把本目录内容写进 `/skills/{id}/`（fs 工具路径）；同步修改 frontmatter 的 `name`、`nickname`/`description`。
+> **复制改造**：按 `create/references/cloud-package.md` §4 在浏览器 `exec[webjs]` 的 `exec` 脚本里用同源 `fetch` 建包行，再 `grant fs /skills/{id}` 后用 `fs` 工具把本目录内容写到 `/skills/{id}/`；同步修改 frontmatter 的 `name`、`nickname`/`description`。
 
 ## 数据面（页面与 AI 共用，行级隔离）
 
@@ -24,7 +24,7 @@ keywords: [示例, 待办, tables, sqlx, 数据面, pageDesc, Host, Pod, 批处�
 
 所有接口按 `{{ctx.user_id}}` 过滤（服务端注入，不可伪造）——每个用户只看/只改自己的数据。表上的 `(user_id, id)` 联合唯一索引允许不同用户使用相同业务 id，同时阻止同一用户重复写入。
 
-AI 的 page exec 调用示例（Host 或 Cloud/Pod 仍可用 exec/vsh 内建 curl）：
+AI 调 HTTP 接口示例（在浏览器 `exec[webjs]` Host 上执行顶层 `exec` `script`，同源 `fetch` 自动带当前登录用户 cookie；`vsh` 设备仍可用内建 `curl`）：
 
 ```js
 const res = await fetch('{url_prefix}/api/todo_add', {
@@ -38,8 +38,7 @@ if (!listRes.ok) throw new Error('todos failed: HTTP ' + listRes.status)
 return {added: await res.json(), list: await listRes.json()}
 ```
 
-Host/Pod 批量写入：脚本读取 JSONL，一次运行提交整批，不要由 AI 逐条发调用。`todos.jsonl` 每行是完整的
-`todo_add` 参数对象。
+Host 批量写入（在目标 `exec[vsh]` 设备上执行）：脚本读取 JSONL，一次运行提交整批，不要由 AI 逐条发工具调用。`todos.jsonl` 每行是完整的 `todo_add` 参数对象。
 
 ```sh
 base=${1:?"pass url_prefix"}
@@ -58,7 +57,7 @@ curl "$base/api/todos"
 
 ## 页面与指令
 
-打开：page exec 中 `await open({url: '/skills/cloud/{skill_id}'})`，skill_id 取自 `skills` 工具的 `search/load`；HTTP 数据面仍使用返回的 `url_prefix`（同前缀）。
+打开页面用 `ui(0, "return await open({url: '/skills/cloud/{skill_id}'})")`（`skill_id` 取自 `skills` 工具的 `search/load`）；HTTP 数据面用包返回的 `url_prefix`。
 
 | 指令 | 说明 |
 | --- | --- |
@@ -70,14 +69,28 @@ curl "$base/api/todos"
 
 ## 自测闭环（AI）
 
+在浏览器 `exec[webjs]` Host 上执行顶层 `exec` `script`（同一脚本里 `fetch` 调数据接口、`ui` 调页面指令）：
+
 ```js
-const opened = await open({url: '/skills/cloud/{skill_id}'})
-const before = await win(opened.win_id).todo_status()
-const added = await win(opened.win_id).todo_add({title: '测试'})
-const after = await win(opened.win_id).todo_status() // total 应 +1
-const res = await fetch('{url_prefix}/api/todos')    // 读回持久化结果
-if (!res.ok) throw new Error('todos failed: HTTP ' + res.status)
-return {before, added, after, stored: await res.json()}
+const addRes = await fetch('{url_prefix}/api/todo_add', {
+  method: 'POST',
+  headers: {'Content-Type': 'application/json'},
+  body: JSON.stringify({id: 't-self-1', title: '接口先写一条', priority: '1', note: '', created_at: '2026-01-01T00:00:00Z'}),
+})
+if (!addRes.ok) throw new Error('api add failed: HTTP ' + addRes.status)
+
+const raw = await ui(0, `
+  const opened = await open({url: '/skills/cloud/{skill_id}'})
+  const s1 = await win(opened.win_id).todo_status()
+  const added = await win(opened.win_id).todo_add({title: '页面再加一条'})
+  const s2 = await win(opened.win_id).todo_status()
+  return {win_id: opened.win_id, s1, added, s2}
+`)
+const uiResult = JSON.parse(raw)
+const listRes = await fetch('{url_prefix}/api/todos')
+if (!listRes.ok) throw new Error('todos failed: HTTP ' + listRes.status)
+return {uiResult, stored: await listRes.json()}
+// 预期：API 写入后 todos 数量 +1；页面指令执行后 s2.total 比 s1.total +1；读回列表包含两条测试数据
 ```
 
-批处理另测：一个 Host/Pod 脚本写入多条 → 一次 GET 读回；故意在同一用户下提交重复 id → 脚本在错误行停止，后续行不写入。
+批处理另测：在一个 `exec[vsh]` Host 脚本里用 JSONL 写入多条 → 一次 GET 读回；故意在同一用户下提交重复 id → 脚本在错误行停止，后续行不写入。

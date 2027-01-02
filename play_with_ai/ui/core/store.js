@@ -1,8 +1,8 @@
 // 存档组件：每个游戏一份整档（当前局 + 历史归档），落在页面本地 OPFS。
 // 存档跟随浏览器（换设备不可见）；换端共享请另存到云端用户空间。
 //
-// 路径约定：$fs 走**完整树路径**——页面本地是 /page/...（不是裸 /.games），
-// 云端用户空间是 /cloud/u/{uid}/...，设备是 /{host_id}/...。
+// 路径约定：$fs 走**完整树路径**，存档目录 dir 由调用方传入绝对树路径
+// （默认云端用户空间 /cloud/u/{uid}/.games；也可传物理 host 已授权目录）。
 //
 // 整档结构：
 // {
@@ -24,7 +24,8 @@
 
 export const FORMAT_VERSION = 3
 
-export function createStore({ fs, dir = '/page/.games', historyCap = 50, now = () => Date.now(), notify }) {
+export function createStore({ fs, dir = null, historyCap = 50, now = () => Date.now(), notify }) {
+  if (!dir || !String(dir).startsWith('/')) throw new Error('createStore: dir required (absolute $fs tree path, e.g. /cloud/u/{uid}/.games)')
   const pathOf = (gameId) => `${dir}/${gameId}.json`
 
   async function load(gameId) {
@@ -47,7 +48,7 @@ export function createStore({ fs, dir = '/page/.games', historyCap = 50, now = (
 
   async function save(gameId, doc) {
     if (!fs) return
-    await fs.mkdir(dir).catch(() => {})
+    // writeFile 自身递归建父目录；不先调 fs.mkdir（host mkdir 走 shell exec，纯 web host 会白等 25s 超时并打乱保存顺序）。
     await fs.writeFile(pathOf(gameId), JSON.stringify({ ...doc, v: FORMAT_VERSION, updated_at: now() }))
   }
 

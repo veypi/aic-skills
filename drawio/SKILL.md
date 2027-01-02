@@ -1,6 +1,6 @@
 ---
 name: drawio
-version: 1.1.2
+version: 1.1.3
 nickname: DrawIO 绘图台
 description: 浏览器内 drawio 图表绘制与编辑工作台：形状/连线/样式编辑、.drawio 文件读写（统一文件视图）、PNG/SVG 导出；AI 可直接编写 .drawio XML 并用页面指令打开编辑
 keywords: [drawio, 绘图, 画图, 图表, 流程图, 架构图, 思维导图, uml, erd, diagram]
@@ -43,9 +43,19 @@ maxgraph——drawio 上游 mxGraph 的官方现代版）。文件经**统一 `$
 
 ## 操作方式（AI 标准流程）
 
-1. 打开工作台：page exec 中 `const opened = await open({url: '/skills/cloud/drawio/studio'})`
-   （`skill_id` 取自 skill 列表；`url_prefix` 同前缀，用于资源与 API）
-2. 探测指令：使用 `open` 返回的 `events` 查看 `drawio_*`；需要重新查看时 `return await commands()`
+**怎么把指令发给页面**：用平台 `exec` 在一台在线、带 `ui` 能力的浏览器 Host 上执行（`list_hosts` 里 `exec[webjs]` 浏览器行，`ref` 如 `wxxxx`；或 `caps` 含 `ui` 的桌面 Host），通过外层 `ui(tab_id, 内层脚本)` 调用。`tab_id` 先在内层/外层 `tabs()` 查平台工作区 tab（或 `0` 默认活跃 tab），同一窗口后续沿用同一 `tab_id`。
+
+- `exec[webjs]` 浏览器外层写法示例（内层脚本里避免嵌反引号）：
+  ```js
+  const inner = "const opened = await open({url: '/skills/cloud/drawio/studio'}); return await win(opened.win_id).drawio_status({})"
+  return JSON.parse(await ui(0, inner))
+  ```
+- `exec[vsh]` 且带 `ui` 的 Host：写 `ui --tab_id <N> --script -`，内层脚本放 `exec` 的 `stdin`。
+
+下文各示例中的 `await open(...)`、`win(...)`、`commands()` 均为**内层脚本内容**（放进 `inner` 或 vsh stdin 里执行）。
+
+1. 打开工作台（内层）：`const opened = await open({url: '/skills/cloud/drawio/studio'})`（`skill_id` 用 `skills` 查询结果；这里内建包 URL 即 `/skills/cloud/drawio`）
+2. 探测指令：内层 `return await commands()` 查当前页面已注册指令（指令名如 `drawio_open`、`drawio_save`）
 3. 出图：fs 工具直接写 `.drawio` 文件（默认目录 `/u/{uid}/drawio/`；**先读
    `references/xml-authoring.md`**，本文末尾有快速骨架）
 4. 展示/刷新：`await win(opened.win_id).drawio_open({path: '/fs/cloud/u/{uid}/drawio/xx.drawio'})`
@@ -56,7 +66,7 @@ maxgraph——drawio 上游 mxGraph 的官方现代版）。文件经**统一 `$
 
 ### 路径形态
 
-- **对外引用一律 `/fs/...`**：`/fs/cloud/u/{uid}/...`、`/fs/page/...`、`/fs/{host_id}/...`
+- **对外引用一律 `/fs/...`**：`/fs/cloud/u/{uid}/...`、`/fs/{host_id}/...`
 - 页面内部用树路径（去掉 `/fs` 的形态）；**两种写法都能传给** `drawio_open` / `drawio_save` /
   `drawio_export`
 - 指令返回值里的 `path` 一律是 `/fs/...` 形态，可直接贴给用户，或原样再喂回指令
@@ -71,8 +81,8 @@ maxgraph——drawio 上游 mxGraph 的官方现代版）。文件经**统一 `$
 
 ## 指令表
 
-handler 接收 `(data, ctx)`，直接返回对象或字符串；失败抛出带原因的 `Error`。AI 经
-`win(id).command(data)` 调用，参数是有名字段对象。
+handler 接收 `(data, ctx)`，直接返回对象或字符串；失败抛出带原因的 `Error`。AI 在内层脚本经
+`win(id).<真实指令名>(data)` 调用（如 `win(id).drawio_open({path})`），参数是有名字段对象。
 
 | 指令 | 说明 | 参数 | 返回 |
 | --- | --- | --- | --- |
@@ -104,7 +114,7 @@ handler 接收 `(data, ctx)`，直接返回对象或字符串；失败抛出带�
 ## 文件与格式约定
 
 - **位置**：默认目录 `/u/{uid}/drawio/`（约定，非强制——页面文件对话框支持统一的
-  `/cloud`、`/page`、`/{host_id}` 三端路径）；文件名用中文/英文均可，建议语义化
+  `/cloud`、`/{host_id}` 两类树路径）；文件名用中文/英文均可，建议语义化
 - **最近打开**：页面把最近打开的路径记在浏览器本地（仅历史索引，不是文件清单；
   移除记录不会删除文件）
 - **格式**：`<mxfile>` 包 `<mxGraphModel>`（未压缩）；读取压缩文件
@@ -152,7 +162,7 @@ handler 接收 `(data, ctx)`，直接返回对象或字符串；失败抛出带�
 
 ## 给用户演示（引导脚本）
 
-用户问「这个怎么用」时，在 page exec 里跑下面这段：**同一个窗口**逐步聚光讲解，讲完自动清场。
+用户问「这个怎么用」时，把下面这段作为**内层脚本**经 `ui(tab_id, script)`（或 vsh `ui --script -`）执行：**同一个窗口**逐步聚光讲解，讲完自动清场。
 窗口 id 必须从 `open()` 返回值取（`win_id`），不要假设窗口已存在。
 
 ```js
@@ -160,7 +170,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 const demo = (await open({url: '/skills/cloud/drawio/studio'})).win_id   // 已开则复用，必须取 win_id
 // 窄窗口下形状库 / 属性面板是抽屉，默认关闭；宽窗口下抽屉按钮不可见（click 报错，忽略）
 const toggle = async (index) => {
-  try { await click({win_id: demo, selector: '.panel-toggles button', index}); await sleep(250) } catch (_) {}
+  try { await click({win_id: demo, selector: '.panel-toggles button:not([inert] *)', index}); await sleep(250) } catch (_) {}
 }
 const steps = [
   {sel: '.bar',         title: '工具栏',    desc: '新建 / 打开 / 保存，撤销重做，导出 PNG·SVG'},
@@ -171,7 +181,7 @@ const steps = [
 ]
 for (const s of steps) {
   if (s.before) await s.before()
-  await highlight({win_id: demo, selector: s.sel, title: s.title, desc: s.desc, wait: 2500})
+  await highlight({win_id: demo, selector: s.sel + ':not([inert] *)', title: s.title, desc: s.desc, wait: 2500})
   await sleep(1800)
   await highlight({win_id: demo, clear: true})
   if (s.after) await s.after()   // 标注完立即收起，别挡住画布
@@ -182,9 +192,9 @@ return {win_id: demo, steps: steps.length}
 - **讲完必须复原**：每个抽屉标注完就点回去（见上面 `after`）；如需兜底，可再点一次 `.drawer-mask` 一次收掉所有抽屉（没有打开抽屉时 `click` 会报错，忽略即可）：
 
 ```js
-try { await click({win_id: demo, selector: '.drawer-mask'}) } catch (_) {}
+try { await click({win_id: demo, selector: '.drawer-mask:not([inert] *)'}) } catch (_) {}
 ```
 
 - **`.palette` / `.inspector` 默认是关着的抽屉**（`palOpen` / `inspOpen` 均 `false`）：直接 `highlight` 会报 `is not visible`，先用 `click` 点 `.panel-toggles button`（index 0 = 形状，1 = 属性）展开
-- `.panel-toggles` 只在窄容器（≤390px）显示；宽窗口里面板常驻，`click` 会报 not visible，忽略即可
+- `.panel-toggles` 只在窗口宽度 ≤860px（抽屉态）显示；更宽窗口里面板常驻，`click` 报 not visible 属正常，忽略即可
 - `highlight` 对零尺寸元素会报 `is not visible`（不再静默不画）——没命中一定有错误

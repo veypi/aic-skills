@@ -25,8 +25,11 @@ type service struct {
 	dialog   *pendingDialog // 页面上挂着的 JS 对话框
 
 	// 画面推送：CDP screencast 推帧，页面 ack 之后才推下一帧。
+	// castOpMu 串行化 stop/start 状态迁移（锁序：attachMu → castOpMu → castMu，绝不持 castMu 做阻塞 CDP）。
+	castOpMu              sync.Mutex
 	castMu                sync.Mutex
-	castSession           string                      // 当前开着 screencast 的页面会话
+	castSession           string                      // 当前画面绑定的页面会话
+	castRunning           bool                        // Chrome screencast 确认启动成功（仅 startCast 成功置 true，stop 后清 false）
 	castSeq               uint64                      // 帧序号
 	castPeers             map[*browserStreamPeer]bool // 订阅画面的流连接
 	castPending           map[uint64]*castPending     // 在途帧的确认状态

@@ -3,7 +3,12 @@ import {toTree, toRef} from './recent.js'
 
 export const ARCHIVE_EXT = '.video_studio'
 export const ARCHIVE_FORMAT = 'video_studio/1'
-export const DEFAULT_DIR = '/page/.video'
+// 默认本地目录：当前浏览器本地 Host 在 $fs 树中的前缀（$fs.localBase()）下的 /.video。
+export function defaultDir(fs) {
+  const base = String(fs?.localBase ? fs.localBase() : '').replace(/\/+$/, '')
+  if (!base || !base.startsWith('/')) throw new Error('默认目录需要 $fs.localBase()（当前本地 Host 树前缀）')
+  return base + '/.video'
+}
 
 export {toTree, toRef}
 
@@ -24,9 +29,9 @@ export function archiveName(path) {
 
 export function assertArchivePath(path) {
   const value = toTree(path)
-  // cloud / page / 任意形态的 host 段都接受（不按 host id 长度写死）；
+  // cloud / 任意形态的 host_id 段都接受（不按 host id 长度写死）；
   // 路径是否真实存在由 $fs 判定。
-  if (!/^\/(cloud|page|[0-9a-z][0-9a-z_-]{7,})\//i.test(value)) throw new Error('需要完整的 /fs 文件路径')
+  if (!/^\/(cloud|[0-9a-z][0-9a-z_-]{7,})\//i.test(value)) throw new Error('需要完整的 /fs 文件路径')
   if (!value.toLowerCase().endsWith(ARCHIVE_EXT)) throw new Error('存档文件必须使用 .video_studio 扩展名')
   return value
 }
@@ -60,15 +65,16 @@ export function assertDocumentRefs(value) {
   return value
 }
 
-export function defaultArchivePath(name) {
+export function defaultArchivePath(name, fs) {
   const base = String(name || '').trim().replace(/[\\/:*?"<>|#%\s]+/g, '-').replace(/^-+|-+$/g, '') || 'video-' + Date.now().toString(36)
-  return DEFAULT_DIR + '/' + base + '/' + base + ARCHIVE_EXT
+  return defaultDir(fs) + '/' + base + '/' + base + ARCHIVE_EXT
 }
 
 export async function pickerStart(fs, current = '') {
   if (current) return current
-  await fs.mkdir(DEFAULT_DIR, {parents: true, existOk: true})
-  return DEFAULT_DIR
+  const dir = defaultDir(fs)
+  await fs.mkdir(dir, {parents: true, existOk: true})
+  return dir
 }
 
 export async function readText(fs, path) {

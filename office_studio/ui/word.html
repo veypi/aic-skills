@@ -704,7 +704,7 @@
     try { await reviewRef.doc.rejectAll(); await refreshAll() } catch (e) { status_text = '拒绝失败：' + String((e && e.message) || e) }
   }
 
-  // ===== 平台操控面（pageDesc：AI 经 win(id).command(data) 调用）=====
+  // ===== 平台操控面（pageDesc：AI 在 ui 内层经 win(id).open(data)、win(id).read_text(data) 等指令调用）=====
   // AI 编辑默认 author='AI'（红字修订）；人类在页面上的操作记 'Human Reviewer'。
   pageDesc = {
     desc: 'Office Studio Word 工作台（docx 审阅）：打开、读取、替换、批注、接受/拒绝修订、保存；AI 与用户共用同一文档（人类在页面上实时看到 AI 的每次修改）',

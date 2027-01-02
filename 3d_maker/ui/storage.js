@@ -64,9 +64,9 @@ export function assertFsPath(path) {
   // '..' 只按**整段**判：文件名里含 '..'（a..b.3dm）是合法的文件名，
   // 整段 '..' 才是路径穿越。按子串判会误伤合法文件名。
   if (value.split('/').some(segment => segment === '..')) invalidPath('A full /fs file path is required')
-  // /fs/... 是对外引用形态，/cloud|page|host-id/... 是树路径形态，两者都接受；
+  // /fs/... 是对外引用形态，/cloud 或 /{host_id}/... 是树路径形态，两者都接受；
   // 路径判定交给 $fs（它负责解码与端校验），这里只拦明显非法值。
-  if (!/^\/fs\/[^/]+\/.+/.test(value) && !/^\/(cloud|page|[0-9a-z-]{8,})\//i.test(value)) {
+  if (!/^\/fs\/[^/]+\/.+/.test(value) && !/^\/(cloud|[0-9a-z][0-9a-z_-]{7,})\//i.test(value)) {
     invalidPath('A full /fs file path is required')
   }
   return value

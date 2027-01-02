@@ -102,7 +102,7 @@
 
 **组件分两类，别一刀切：**
 
-- **平台基础设施与复杂行为组件必须/优先复用**：通知与确认用 `$message`（不自造 toast）；设备连接用 `<widgets-host-connector>` / `$hosts`；文件读写与选择用 `$fs` / `<widgets-fs-picker>`。弹窗、复杂表格、标签页等交互重的场景（`v-dialog`、`v-table`、`v-tabs`）行为匹配时优先用。
+- **平台基础设施与复杂行为组件必须/优先复用**：通知与确认用 `$message`（不自造 toast）；设备连接用 `<widgets-host-connector>` / `$host`；文件读写与选择用 `$fs` / `<widgets-fs-picker>`。弹窗、复杂表格、标签页等交互重的场景（`v-dialog`、`v-table`、`v-tabs`）行为匹配时优先用。
 - **纯外观控件（按钮、输入框、卡片、标签等）是推荐使用官方组件，不是强制**：`<v-btn>`、`<v-input>`、`<v-card>` 可以用；当你要做自己的视觉风格（自定义按钮质感、搜索框、分段选择器、卡片层级等）时，**直接写原生 `<button>` / `<input>` / `<textarea>` 加本组件 scoped CSS 往往更干净**。不要为了"用了官方组件"去硬套默认外观，也不要靠穿透选择器去改它的内部样式。
 
 **为什么不推荐用穿透改官方控件外观**：`body .x` 在 vhtml 里不带 scope 限制，会命中宿主下**所有后代节点（含嵌套子组件）**，容易误伤别的组件；同时它依赖官方组件内部 DOM 结构与类名，内部改版就会失效。原生控件写在自己的模板里，普通类选择器就受 scoped 保护，`:hover` / `:focus-visible` / `:active` / `:disabled` 完全自己掌控：
@@ -172,7 +172,7 @@ curl /v/README.md | grep -n -A 30 '^## Button'
 ## 6. 平台能力（共享服务）
 
 平台壳向页面注入这些共享服务（可直接用，也可经 `$mod` 读同名服务）：`$fs` `$auth` `$ai`
-`$hosts` `$os` `$skills` `$account` `$catalog` `$pageExec` `$message`。细节见 [materials.md](materials.md)。
+`$host` `$client` `$auth` `$ai` `$os` `$skills` `$message`。细节见 [materials.md](materials.md)。
 
 包模块还由平台固定 `env.js` 注入两个本地身份变量（模板与脚本里可直接写 `skill_id` / `skill_role`，也可显式写 `$mod.skill_id` / `$mod.skill_role`）：
 
@@ -203,23 +203,23 @@ curl /v/README.md | grep -n -A 30 '^## Button'
   记进 localStorage（不存凭证）。
 - 事件：`v-connect` 回传 `{hostId, host, connection}`，`v-disconnect` 回传 `{hostId}`，
   `v-error` 回传错误对象。
-- 组件统一了设备列表、在线判断与连接生命周期：选中在线设备即经 `$hosts.openTools` 建立真实
+- 组件统一了设备列表、在线判断与连接生命周期：选中在线设备即经 `$host.openTools` 建立真实
   工具连接；切换设备、断开或页面销毁时关闭旧连接；停用、离线或不支持 RTC 的设备会显示状态
   并抛 `v-error`。
 - 组件只统一连接与状态，**不替你授予设备命令权限**；具体命令与 stdin 契约仍由技能负责。
 
-不用组件时直接调共享服务：`const conn = await $hosts.openTools(hostId)` → `conn.execCall(script,
+不用组件时直接调共享服务：`const conn = await $host.openTools(hostId)` → `conn.execCall(script,
 {stdin})` 调设备命令 → 用完 `conn.close()`。设备停用抛 `permission_denied`，离线抛
 `unreachable`。页面销毁或切换设备时必须关掉旧连接。
 
-技能包自带页面与平台页面共用同一套 UI 能力：`$fs`（文件）、`$hosts`（设备）、`$message`
+技能包自带页面与平台页面共用同一套 UI 能力：`$fs`（文件）、`$host`（设备）、`$message`
 （通知）、`<widgets-*>`（公共组件）都是平台注入的，技能只写业务，不重写基础设施。
 
 JS 参数用 camelCase；后端 DTO 与工具协议字段保留 snake_case。
 
 ## 7. 页面指令（让 AI 操作你的界面）
 
-在 `<script setup>` 里声明 `pageDesc`。handler 接收 `(data, ctx)`，业务数据直接返回；AI 在 `exec _host=page` 的 async JavaScript 函数体里通过 `win(id).command(data)` 调用：
+在 `<script setup>` 里声明 `pageDesc`。handler 接收 `(data, ctx)`，业务数据直接返回、失败抛 `Error`；AI 通过统一 **`ui` 指令**在目标 tab 的内层脚本里调用：`win(id).<指令名>(data)`（或在目标 tab 外层脚本里直接调全局命令）。页面无需关心调用来自哪台设备、也不需要额外订阅通道。
 
 ```js
 pageDesc = {
@@ -245,28 +245,47 @@ pageDesc = {
 }
 ```
 
-AI 调用示例（`exec _host=page`，`script` 是 async JavaScript 函数体）：
+AI 调用示例：先在 `host_list` 找到要控制的浏览器（或带 `ui` 桥的宿主），它的 `caps` 含 `ui`（`web_` 浏览器是 `exec[webjs]`，桌面 `vsh` Host 也可直接跑 `ui` 命令）。
+
+**写法一：目标 Host 是 `exec[webjs]`（浏览器）或 `exec[js]`（带 `ui` 桥的手机）**——`exec` 的 `script` 里调 `ui(tab_id, script)`：
 
 ```js
-const available = await commands()       // 发现页面与窗口业务函数
-const opened = await open({url: '/skills/cloud/{skill_id}'})
-const before = await win(opened.win_id).todo_status()
-const added = await win(opened.win_id).todo_add({title: '写周报'})
-const after = await win(opened.win_id).todo_status()
-return {available, before, added, after}
+// 外层 script（exec[webjs]）：外层只有 ui / tabs / fetch，open/win/commands 必须写在内层
+const raw = await ui(0, `
+  const available = (await commands()).map(c => c.name)
+  const opened = await open({url: '/skills/cloud/{skill_id}'})
+  const before = await win(opened.win_id).todo_status()
+  const added = await win(opened.win_id).todo_add({title: '写周报'})
+  return {win_id: opened.win_id, available, before, added}
+`)
+return JSON.parse(raw)   // ui 返回字符串正文；内层 return 对象时外层 JSON.parse 还原
 ```
 
-约定：
+**写法二：目标 Host 是 `exec[vsh]` 且 `caps` 含 `ui`**——直接写 `ui` 命令（`--script -` 从 `exec` 的 `stdin` 参数读内层代码，避免 shell 引号嵌套）：
+
+```sh
+# exec _host=<带 ui 能力的 Host>
+ui --tab_id 1 --script -
+# stdin 内容：const opened = await open({url: '/skills/cloud/{skill_id}'}); return await win(opened.win_id).todo_status()
+```
+
+内层 `script`（在目标 tab 本地运行）里的可用内容：
+
+- `await commands()` → 指令清单 `[{name, desc, help, call}]`：页面/窗口业务指令来自 `pageDesc`，窗口指令的 `name` 形如 `"wm5b9.todo_add"`；`open`、`profile` 等平台原生命令也在列表里。
+- `win(win_id).<指令名>(data)`：调用该窗口声明的业务指令。**`win(id).command` 中的 `command` 只是文档占位词，不是固定方法名**——照抄成 `win(id).command({...})` 会去调用一个叫 `command` 的指令而报 Unknown page function。
+- 查窗口用 `tabs()`（返回全部 tab 及各 tab 的 `windows` 数组）或 `tabs(N)`（`N>0` 只返回第 N 个 tab 的窗口数组）。
+
+约定（写给 `pageDesc` 作者）：
 
 - 参数是有名字段对象，例如 `{title}`、`{path}`、`{values}`；纯文本命令可定义为 `{text}`；无参命令忽略 `data`。
-- 返回原生对象、数组或字符串，不包 `{content: JSON.stringify(...)}`；失败抛出带明确原因的 `Error`。
-- `ctx` 是第二个参数，只在需要执行方身份、取消信号等上下文时接收；不经命令行参数数组或标准输入传参。
-- 用 `return await commands()` 可单独发现函数；多步操作用 `win(id).command(data)` 顺序 `await`。
-- 同页重复注册由后注册者覆盖；跨标签通过 session queue 单次投递。
+- 直接返回原生对象、数组或字符串，**不要**自己包 `{content: JSON.stringify(...)}`；失败抛出带明确原因的 `Error`。
+- `ctx` 是第二个参数，只在需要执行来源上下文、取消信号等时接收；不经命令行参数数组或标准输入传参。
+- 每个指令的 `help` 写清调用形式与参数类型（AI 主要靠 `commands()` 返回的 `help` 拼参数，少踩参数猜错）。
+- 同页同名指令由后注册者覆盖；不同窗口有不同 `win_id`，调用互不串扰。
 
 ### 通用高亮标注（无需技能声明）
 
-AI 要给人类讲解页面重点时，直接调用平台 `highlight` 指令，不要在技能里自造高亮层：
+AI 要给人类讲解页面重点时，在 `ui` 内层脚本里直接调用平台 `highlight` 指令（不要自造高亮层）：
 
 ```js
 await highlight({win_id: 'w1', selector: '.row', desc: '说明'})
@@ -280,7 +299,7 @@ await highlight({win_id: 'w1', clear: true})
 - 组件通过属性传参：`<user-card name="Tom" :age="userAge" v:score="score" disabled></user-card>`
   （静态值 / 单向 / 双向 / 布尔存在即 true）。
 - 宿主组件可以用 `<vslot>` 留出口，父级用 `vslot="名称"` 投影内容；投影内容不是组件的一部分，作用域仍属父级。
-- 往插槽里放**自定义片段**走档案规则（slot），见 [ui-profile.md](ui-profile.md)——片段是纯结构的。
+- 往插槽里放**完整自定义组件**走档案规则（slot），支持 override/soft/append、vbind 与 config，见 [ui-profile.md](ui-profile.md)。
 
 ## 9. 高频坑
 
@@ -300,7 +319,7 @@ await highlight({win_id: 'w1', clear: true})
 14. 任意自定义组件写 `<user-card />` / `<v-input />` → 可能吞掉后续兄弟节点；改成完整开闭标签，并实际检查弹窗/表单内容。
 15. 导航只写主页、目标页没登记 `ui.pages` → 点击可能掉到技能详情；所有计划路由先登记并放可返回的占位页。
 16. 自造设备下拉框、在线判断与连接开关 → 用平台公共组件 `<widgets-host-connector>`（或共享服务
-    `$hosts`）；建连与旧连接释放已由平台统一，别再写一套。
+    `$host`）；建连与旧连接释放已由平台统一，别再写一套。
 
 ## 10. 验收
 
@@ -336,7 +355,7 @@ vhtml i18n scan -ui /skills/{id}/ui --dry-run    # 只报告、不写回
 - 缓存页面重新激活后读取当前路由参数，首次挂载不会重复装载；`deactive`/窗口隐藏与 `dispose` 的停止、恢复和释放路径都已检查。
 - 资源无 404；普通 fetch/模板/import 没有手拼 `$mod.scoped`，运行时 DOM 使用完整路径。
 - 亮色/暗色主题下都可读（只用 token 就自动成立）。
-- 声明了 pageDesc 的命令能被 AI 经 `win(id).command(data)` 调通，直接返回结构化业务数据或文本，错误明确抛出。
+- 声明了 pageDesc 的命令能被 AI 经 `ui` 内层 `win(id).<指令名>(data)` 调通，直接返回结构化业务数据或文本，错误明确抛出。
 - 交互元素可用键盘聚焦，悬停/聚焦有可见反馈。
 - 涉及存储时，用户产物可从任意 `$fs` 位置打开并写回；最近记录不冒充文件清单，移除记录不删除文件。
-- 涉及设备时用 `<widgets-host-connector>` 或 `$hosts.openTools`，没有自造设备下拉框与在线判断；页面销毁或切换设备时旧连接已关闭。
+- 涉及设备时用 `<widgets-host-connector>` 或 `$host.openTools`，没有自造设备下拉框与在线判断；页面销毁或切换设备时旧连接已关闭。

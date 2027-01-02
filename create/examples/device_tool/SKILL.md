@@ -46,7 +46,7 @@ mytool ping --json
 
 `mytool` 是 manifest 中的命令别名，无参列出工具（附每个工具的 flag 摘要）；本例只提供 `ping`，返回 `content` 中的 `pong`。
 标量参数用同名 flag；对象/数组用 `--input -` 经 stdin 传 JSON；长文本用 `--<flag> -` 从 stdin 读该参数的值。
-页面调用使用 `$hosts.openTools(hostId)` 后的 `execCall`，不要拼接业务字符串。
+页面调用使用 `$host.openTools(hostId)` 后的 `execCall`，不要拼接业务字符串。
 
 ## 依赖与权限
 

@@ -46,10 +46,6 @@
     opacity: .85;
   }
 
-  .live-delay {
-    opacity: .7;
-  }
-
   button {
     font: inherit;
     color: inherit;
@@ -522,9 +518,8 @@
       @keydown.enter="navigate" @keydown.esc="resetAddress"
       v-if="selectedDevice()" :disabled="!selected() || busy" :placeholder="$t('browser.address')"
       :aria-label="$t('browser.address')" autocomplete="off" spellcheck="false">
-    <span class="live-stats" v-if="fps || inputMs" :title="$t('browser.live_stats')">
-      <span v-if="fps">{{fps}} fps</span>
-      <span v-if="inputMs" class="live-delay">{{inputMs}} ms</span>
+    <span class="live-stats" v-if="fps" :title="$t('browser.live_stats')">
+      <span>{{fps}} fps</span>
     </span>
     <select class="profile-select" v:value="castProfile" @change="changeProfile($event.target.value)"
       :disabled="!streamOpen || !selected()" :title="$t('browser.cast_profile')"
@@ -702,7 +697,7 @@
     streamOpen = !!state.streamOpen
   }
 
-  session = new BrowserSession($hosts, state => {
+  session = new BrowserSession($host, state => {
     if (session && !session.closed) applyState(state)
   })
 
@@ -748,7 +743,9 @@
     }
   }
   retryDevices = () => {
-    if (selectedHostId && !session.connection()) return $refs.hostConnector?.$data.connect(selectedHostId)
+    const c = session.connection()
+    if (selectedHostId && (!c || c.closed)) return $refs.hostConnector?.$data.connect(selectedHostId)
+    if (!session.state.live) session.reopenStream()
     return session.refresh({ retryFailed: true })
   }
   resetAddress = () => {

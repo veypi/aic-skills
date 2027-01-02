@@ -1,6 +1,6 @@
 // 页面指令层：AI 经窗口指令与对局交互（与人类点击最终都走 session.perform）。
 //
-// AI 在 page exec JS 中通过 win(id).command(data) 调用；业务数据直接返回。
+// AI 在 ui 内层 JS 中通过 win(id).start(data)、win(id).play(data) 等真实指令调用；业务数据直接返回。
 
 export function createCommands({ manager, games }) {
   const gameOf = (id) => games.find((g) => g.id === id)
@@ -25,11 +25,19 @@ export function createCommands({ manager, games }) {
     const game = gameOf(gameId)
     if (!game) throw new Error(`未知游戏「${gameId}」（用 games 查看可用游戏）`)
     if (!ctx || !ctx.sessionId) throw new Error('start: 缺少调用方会话身份（ctx.sessionId 由平台注入，不要自己传 sessionId 参数）')
-    if (!ctx.agentId) throw new Error('start: 缺少 agent 身份（ctx.agentId），绑定后无法推送回合通知')
+    const sessionId = String(ctx.sessionId)
+    let agentId = String(ctx.agentId || '')
+    if (!agentId) {
+      try {
+        const res = await globalThis.fetch('/api/ai/sessions/' + encodeURIComponent(sessionId))
+        if (res.ok) agentId = String((await res.json())?.agent_id || '')
+      } catch (_) { /* 下面统一报缺 agent 身份 */ }
+    }
+    if (!agentId) throw new Error('start: 缺少 agent 身份（ctx.agentId），绑定后无法推送回合通知')
     if (gameId !== manager.currentId()) manager.switchGame(gameId)
     const s = manager.current()
     await s.ready
-    const seat = s.claimSeat(ctx.sessionId, ctx.agentId || '', String(data?.seat || ''))
+    const seat = s.claimSeat(sessionId, agentId, String(data?.seat || ''))
     const tail = s.actors().includes(seat) ? '轮到你，请行动。' : '等待对手行动，轮到你时我会收到通知。'
     return `${s.text()}\n你已绑定「${s.seatName(seat)}」。${tail}`
   }

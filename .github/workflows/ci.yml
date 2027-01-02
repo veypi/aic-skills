@@ -38,6 +38,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: create 手册契约测试
+        run: node --test create/contract.test.mjs
       - name: 逐个技能 UI 跑 node --test（零依赖，无需 npm install）
         run: |
           set -e

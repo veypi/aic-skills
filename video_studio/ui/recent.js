@@ -1,7 +1,7 @@
 /* Video Studio 最近打开历史：只保存 $fs 路径，不扫描目录、不删除文件。
  *
  * 路径边界（create/references/ui-storage.md §3）：
- *   - 内部形态 = $fs 树路径（/cloud/...、/page/...、/{host_id}/...），文件名是真实字符。
+ *   - 内部形态 = $fs 树路径（/cloud/...、/{host_id}/...），文件名是真实字符。
  *   - 对外形态 = /fs 引用，路径段按协议编码一次。
  *   - 读取/写入时把外部引用原样交给 $fs（平台逐段 percent-decode），再用 $fs 返回的
  *     path 作为内部路径；本页不手写解码。

@@ -1,6 +1,6 @@
 ---
 name: 3d_maker
-version: 1.0.4
+version: 1.0.5
 nickname: 3D Maker
 description: 浏览器内专业 3D 模型设计：参数化 CAD 建模、多部件装配、打印就绪检测与 STL/OBJ/GLB/3MF 导出（内置 JS 内核 / OCCT 高性能内核）
 keywords: [3d, cad, 建模, 打印, stl, obj, glb, 3mf, occt, 布尔, 圆角, 车削, 齿轮, 装配]
@@ -12,27 +12,43 @@ icon: fa-solid fa-cubes
 > 适用于 3D Maker 的建模代码（用户代码 / AI 生成代码）。
 > 代码在页面中沙盒执行，文末必须 `return` 几何体。
 
-## 0. 代码如何送达页面执行（page exec 接口）
+## 0. 代码如何送达工作台执行（统一 `ui` 指令）
 
 **你的可见性边界（重要）**：你的信息来源只有两部分——① 本文档（SKILL.md）注入的知识；② 页面注册的指令（见下）。
 模型采用**单个 `*.3dm` 存档文件**，可位于任意 `$fs` 端和目录。技能不维护私有模型目录，也不在 localStorage 缓存代码正文；首页只保存最近打开路径。`.3dm` 已绑定 opener：文件管理器里点这种文件会直接打开工作台。
-页面工具栏的「打开 / 保存」走平台原生文件对话框（`$fs.pickFiles` / `$fs.pickSavePath`），可读写 cloud/page/host 上的模型；「导出」把成品（STL/OBJ/GLB/3MF…）直接交给浏览器下载——它们的归宿是切片软件/打印机，不是平台文件树。新建时先选择目标路径，并立即写入一份可运行的初始模型。
+页面工具栏的「打开 / 保存」走平台原生文件对话框（`$fs.pickFiles` / `$fs.pickSavePath`），可读写云端云盘或本机/设备目录上的模型；「导出」把成品（STL/OBJ/GLB/3MF…）直接交给浏览器下载——它们的归宿是切片软件/打印机，不是平台文件树。新建时先选择目标路径，并立即写入一份可运行的初始模型。
 页面注册指令的完整清单见 §0.3。
 
-建模代码通过 `exec` 工具（`_host=page`）推送到 3D Maker Studio 执行。`script` 是 async JavaScript 函数体：用 `open({url})` 打开工作台，用 `return await commands()` 发现业务函数，再用 `win(id).command(data)` 顺序调用。skill_id 取自 skill 列表。
+建模代码通过平台 `exec` 工具推送到 3D Maker Studio 页面执行。**AI 不在外层直接跑建模代码**：先 `list_hosts` 找一台在线、带 `ui` 能力的浏览器 Host（纯 Web 浏览器 `exec[webjs]` 行，`ref` 形如 `wxxxx`、`id` 形如 `web_...`；或声明了 `ui` 的桌面 Host），在其 `exec` 里通过 **`ui(tab_id, 内层脚本)`**（vsh 用 `ui --tab_id N --script -`）调用内层页面指令：
+
+- **内层脚本**（在目标 tab 页面里执行）：可直接用 `open({url})` 打开工作台、`return await commands()` 发现业务函数、用 `win(id).<真实指令名>(data)` 调工作台指令（如 `run_code`、`run_file`）。
+- **外层包装**：
+  - `_host` 为 `exec[webjs]` 浏览器时，`script` 是 async JS 函数体，写 `const raw = await ui(tab_id, innerScript); return JSON.parse(raw)`（`ui` 返回字符串正文，`JSON.parse` 得到对象；`innerScript` 内避免再嵌反引号，统一用单引号字符串）。
+  - `_host` 为 `exec[vsh]` Host（且 `caps` 含 `ui`）时，写 `ui --tab_id <N> --script -`，把内层脚本放进 `exec` 的 `stdin` 里最省转义。
+  - `tab_id` 先用 `tabs()` 查目标浏览器上平台页面的 `tab_id`（`0` 表示当前活跃 tab）；同一工作台窗口的后续操作沿用同一个 `tab_id`。`skill_id` 取自 `skills` 工具的查询结果（不是包名）。
+
+下面各小节给出的代码块均为**内层脚本内容**（放进外层 `ui(tab_id, innerScript)` 或 vsh `ui --script -` 的 `stdin` 中执行）。
 
 ### 0.1 run_code —— 直接执行代码字符串
 
-适合短代码、即时修改：
+适合短代码、即时修改（内层脚本示例）：
 
 ```js
 const opened = await open({url: '/skills/cloud/{skill_id}/studio'})
 return await win(opened.win_id).run_code({code: 'return box(20, 15, 10);'})
 ```
 
+外层 `exec[webjs]` 完整例子（`{skill_id}` 先替换好）：
+
+```js
+const inner = "const opened = await open({url: '/skills/cloud/{skill_id}/studio'}); return await win(opened.win_id).run_code({code: 'return box(20, 15, 10);'});"
+const raw = await ui(0, inner)
+return JSON.parse(raw)
+```
+
 ### 0.2 open / run_file —— 打开任意 $fs 位置的模型
 
-先用 `fs` 工具把代码写到用户指定的位置，例如 `/u/{uid}/models/bracket.3dm`，再让 Studio 打开。对外统一使用 `/fs/...` 完整路径：
+先用平台 `fs` 工具把代码写到用户指定的云空间位置（`_host="cloud"`，`path` 如 `/u/{uid}/models/bracket.3dm`），再让 Studio 打开。传给页面指令的路径用 `/fs/...` 完整引用（`/fs/cloud/u/{uid}/...`）或 `$fs` 树路径均可：
 
 ```js
 // OS opener 入口消费 {url, paths}；url 为首个文件
@@ -43,7 +59,7 @@ return await win(opened.win_id).open({
 // 业务重跑当前文件也可：await win(opened.win_id).run_file({path: '/fs/cloud/u/{uid}/models/bracket.3dm'})
 ```
 
-`open` 与 `run_file` 都调用 `runFileByPath`；路径必须是合法的 `*.3dm`，禁止相对路径、私有默认目录与 `..`。对外 `/fs/...` 引用与内部树路径（`/cloud/...`、`/page/...`、`/{host_id}/...`）都接受，路径解码与端校验交给 `$fs`，页面内部统一使用 `$fs` 返回的真实树路径。
+`open` 与 `run_file` 都会打开并运行对应模型文件；路径必须是合法的 `*.3dm`，禁止相对路径、私有默认目录与 `..`。对外 `/fs/...` 引用（如 `/fs/cloud/u/{uid}/...`、`/fs/{host_id}/...`）与 `$fs` 内部树路径（`/cloud/...`、`/{host_id}/...`）都接受，路径解码与端校验由页面内 `$fs` 处理。
 打开成功后，该文件成为当前关联文件，「保存」写回原路径；只有打开或保存成功才更新最近记录。路径、读取或执行失败会抛出带原因的 `Error`。
 
 ### 0.3 指令表
@@ -68,7 +84,7 @@ return await win(opened.win_id).open({
 
 ### 0.4 事件契约
 
-- 页面未打开时先 `await open({url: '/skills/cloud/{skill_id}/studio'})`，记下返回的 `win_id`；需要重新发现时 `return await commands()`。
+- 页面未打开时在内层脚本先 `await open({url: '/skills/cloud/{skill_id}/studio'})`，记下返回的 `win_id`；需要重新发现指令时在内层脚本 `return await commands()`。
 - 指令**不要并行调用**，一轮一个（建模是 CPU 密集计算）。
 - 直接打开空 Studio 时加载乐高案例；带 `?url=` 时打开对应模型，带 `&new=1` 时以案例作为新模型起点但不提前写盘。页面不自动恢复 localStorage 中的代码。
 - 结果直接是对象、数组或字符串，没有 `{content: JSON.stringify(...)}` 信封；失败按抛出的错误处理，不要凭猜测复述统计。

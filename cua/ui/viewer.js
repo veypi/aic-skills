@@ -154,13 +154,15 @@ export class CuaViewer {
       }
       if (!this.control || !this.frame || event.isComposing || event.key === 'Process' || event.key === 'Dead') return;
       if (['Control', 'Meta', 'Shift', 'Alt'].includes(event.key)) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v' && !event.altKey) return;
+      // 远端按键直通：普通 ASCII 字母也在 keydown 拦截并 preventDefault 后发到远端，
+      // 由 Windows 自己的输入法在远端画面里弹候选框处理中文；本地 textarea 不收字母，
+      // 避免本地候选框弹出且裸字母先漏进远端。未被拦截的 IME 组合仍由 compositionend 兜底。
       const modifiers = this.modifiers(event);
-      if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) return;
       const key = keyName(event.key, this.platform);
       if (!key) return;
       event.preventDefault();
-      if (event.repeat) return;
+      if (event.repeat && modifiers.length) return;
       if (modifiers.length) this.dispatch('hotkey', {keys:[...modifiers, key]});
       else this.dispatch('press_key', {key});
     });

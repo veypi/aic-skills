@@ -1,6 +1,6 @@
 ---
 name: design
-version: 0.1.5
+version: 0.1.6
 nickname: Design 设计台
 description: 对话式 UI/UX 设计：美化现有网站、App、后台与组件，或从产品事实创建并打开 HTML 实样；以真实案例、原始 Prompt、主题 Token、设计契约与证据化评审提升设计质量。只用于设计任务；不用于纯业务逻辑、无界面变化的重构、改法已经完全明确的小修改，或海报/PPT/视频/3D 等专门产物。
 keywords: [design, ui, ux, 设计, 界面, 视觉, 原型, 设计系统, 设计评审, design-system]
@@ -11,7 +11,7 @@ icon: fa-solid fa-pen-ruler
 
 先确定一句能指导取舍的设计北极星，再让结构、字体、色彩、素材和交互共同服务它。设计说明、可运行实样、可运行产品页面和评审报告是不同交付物，不互相冒充。
 
-**主交互在对话框里。** 用户给出需求、现有代码或文件路径，Agent 直接修改项目，或创建自包含 HTML 后用 `page open` 打开；不要求用户建立私有设计项目，也不在 UI 中重复备注、方向选择等对话动作。
+**主交互在对话框里。** 用户给出需求、现有代码或文件路径，Agent 直接修改项目，或创建自包含 HTML 后用平台 `open` 指令（在带 `ui` 的 Host 内经 `ui` 调用）打开；不要求用户建立私有设计项目，也不在 UI 中重复备注、方向选择等对话动作。
 
 ## 适用范围
 
@@ -32,7 +32,7 @@ icon: fa-solid fa-pen-ruler
 | --- | --- |
 | 明确的小改动 | 修改目标文件，不做方向探索或独立评审 |
 | 改造现有界面 | 读取相关页面、组件、设计变量与已有 `DESIGN.md`，保留业务行为，直接修改代码 |
-| 新界面或整体 redesign | 锁定产品事实与方向，在用户选择的 `/fs` 位置创建自包含 HTML，`page open` 打开 |
+| 新界面或整体 redesign | 锁定产品事实与方向，在用户选择的文件位置创建自包含 HTML，用 `open({url: '/fs/...'})` 打开 |
 | 明确比较多方向 | 共用同一真实内容制作多个 HTML 实样，直接打开比较；数量服从用户，未指定才默认三个 |
 | 只读评审 | 只交付证据、诊断和建议，不修改产品文件 |
 | 截图或 URL 精准还原 | 以参考为视觉基线，不重新发明方向；区分观察与推断 |
@@ -86,7 +86,15 @@ icon: fa-solid fa-pen-ruler
 ## AIC 原生工作方式
 
 - 文件由 Agent 用 fs 工具读写；不建立私有项目库，不创建 `.design` 主存档。
-- 新实样使用自包含 HTML；已有项目沿用其真实技术栈。通过 `page open` 或平台文件 opener 查看结果。
+- 新实样使用自包含 HTML；已有项目沿用其真实技术栈。用平台 `open` 指令或文件 opener 查看结果。
+
+## 打开与文件读写方式（统一契约）
+
+- **文件读写**：用平台 `fs` 工具读写真实文件。写云空间 HTML 时 `fs` 工具 `_host` 填 `"cloud"`、`path` 填 `/u/{uid}/design/<name>.html`（本机/设备目录则 `_host` 填对应 Host id 并用其绝对路径）。
+- **打开预览**：平台 `open` 指令接受 `/fs/...` 引用路径。它属于**内层 UI 指令**，需在带 `ui` 能力的浏览器 Host 上通过 `ui` 执行（不能在外层 `exec` 顶层裸调 `open`）：
+  - 目标 Host 为 `exec[webjs]` 浏览器：外层 `script` 写 `const inner = "return await open({url: '/fs/cloud/u/{uid}/design/example.html'})"; return await ui(0, inner)`（`tab_id` 先用 `tabs()` 查目标工作区 tab，`0` 为默认活跃 tab；`ui` 返回字符串正文，`JSON.parse` 得窗口对象）。
+  - 目标 Host 为 `exec[vsh]` 且 `caps` 含 `ui`：`ui --tab_id <N> --script -`，`stdin` 填 `const w = await open({url: '/fs/cloud/u/{uid}/design/example.html'}); return {win_id: w.win_id}`。
+  - 同一文件再次查看直接刷新或复用返回的 `win_id`（`open({url, win: win_id})`）；改完文件后用户也可在已打开窗口里手动刷新。
 - 网页取证复用 `browser` 技能，原生应用检查复用 `cua`；本包不提供截图脚本或设备服务。
 - 技能首页是展示与交接层：案例按钮把原始 Prompt 通过 `/?user_prompt=<编码后的文本>` 交回对话框，不在页面里执行生成。
 - 独立概念或评审使用宿主的隔离/委派能力；没有能力或用户不要求时自行检查，并明确“未独立评审”。
